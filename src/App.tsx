@@ -16,13 +16,21 @@ import type { SeoToolItem } from './data/seoData';
 
 type LegalKind = 'docs' | 'privacy' | 'terms';
 
-export function App() {
+export function App({ onNavigateLogin }: { onNavigateLogin?: () => void }) {
   const [selectedTool, setSelectedTool] = useState<SeoToolItem | null>(null);
   const [authModal, setAuthModal] = useState<'login' | 'start' | null>(null);
   const [selectedTier, setSelectedTier] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<LegalKind | null>(null);
   const [waitlistEmail, setWaitlistEmail] = useState('');
   const [waitlistSubmitted, setWaitlistSubmitted] = useState(false);
+
+  const openAuth = (mode: 'login' | 'start') => {
+    if (mode === 'login' && onNavigateLogin) {
+      onNavigateLogin();
+      return;
+    }
+    setAuthModal(mode);
+  };
 
   const closeAuth = () => {
     setAuthModal(null);
@@ -40,7 +48,7 @@ export function App() {
   return (
     <div className="app-shell">
       <a className="skip-link" href="#beranda">Langsung ke konten utama</a>
-      <Navbar onOpenAuth={(m) => setAuthModal(m)} />
+      <Navbar onOpenAuth={openAuth} />
 
       <main>
         <HeroSection />
@@ -78,7 +86,7 @@ export function App() {
 
       <Footer
         onOpenLegal={(k) => setLegalModal(k)}
-        onOpenAuth={(m) => setAuthModal(m)}
+        onOpenAuth={openAuth}
       />
 
       {/* Tool Detail Modal */}
@@ -162,10 +170,13 @@ export function App() {
             <p>
               MEMET SEO TOOLS saat ini berada di fase pra-rilis. Masukkan email Anda untuk mencoba alur preview pendaftaran atau hubungi tim kami langsung melalui email resmi.
             </p>
-            <label className="field">
+            <label className="field" htmlFor="waitlist-email">
               <span>Alamat Email</span>
               <input
+                id="waitlist-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 required
                 placeholder="nama@domainanda.com"
                 value={waitlistEmail}

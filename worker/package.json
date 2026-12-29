@@ -1,0 +1,12 @@
+{
+  "name": "memet-seo-api",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/api.test.mjs",
+    "hash-password": "node scripts/hash-password.mjs",
+    "dry-run": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  }
+}

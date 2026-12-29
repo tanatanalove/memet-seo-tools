@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /login
+Disallow: /app/
+Disallow: /api/
 
 Sitemap: https://seo.memet.web.id/sitemap.xml
-
