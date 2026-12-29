@@ -26,6 +26,8 @@ import {
   handleGoogleStatus,
 } from './google.js';
 import { handleDashboardOverview } from './dashboard.js';
+import { handleAnalyzeSitemap, handleGetLatestSitemap } from './sitemap.js';
+import { handleIndexCheck, handleIndexHistory } from './index-checker.js';
 
 export async function routeRequest(request, env) {
   const url = new URL(request.url);
@@ -65,6 +67,18 @@ export async function routeRequest(request, env) {
   // Projects CRUD
   if (method === 'GET' && path === '/api/v1/projects') return handleListProjects(request, env);
   if (method === 'POST' && path === '/api/v1/projects') return handleCreateProject(request, env);
+
+  const sitemapAnalyzeMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/sitemap\/analyze$/);
+  if (method === 'POST' && sitemapAnalyzeMatch) return handleAnalyzeSitemap(request, env, sitemapAnalyzeMatch[1]);
+
+  const sitemapLatestMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/sitemap\/latest$/);
+  if (method === 'GET' && sitemapLatestMatch) return handleGetLatestSitemap(request, env, sitemapLatestMatch[1]);
+
+  const indexCheckMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/index-check$/);
+  if (method === 'POST' && indexCheckMatch) return handleIndexCheck(request, env, indexCheckMatch[1]);
+
+  const indexHistoryMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/index-history$/);
+  if (method === 'GET' && indexHistoryMatch) return handleIndexHistory(request, env, indexHistoryMatch[1]);
 
   const selectMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/select$/);
   if (method === 'POST' && selectMatch) return handleSelectActiveProject(request, env, selectMatch[1]);

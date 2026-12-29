@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Icon } from './Icons';
 import { GoogleConnectionPanel } from './GoogleConnectionPanel';
 import { api, ApiError, type AuthUser, type WebsiteProject } from '../lib/api';
@@ -23,12 +23,30 @@ export const DashboardSettings: React.FC<DashboardSettingsProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gscBanner, setGscBanner] = useState<{ kind: 'success' | 'warning' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const gscResult = params.get('gsc');
+    if (!gscResult) return;
+    if (gscResult === 'connected') {
+      setGscBanner({ kind: 'success', text: 'Google Search Console (read-only) berhasil terhubung. Silakan pilih property untuk proyek Anda.' });
+    } else if (gscResult === 'denied') {
+      setGscBanner({ kind: 'warning', text: 'Otorisasi Google Search Console dibatalkan oleh pengguna.' });
+    } else if (gscResult === 'error') {
+      setGscBanner({ kind: 'error', text: 'Terjadi kesalahan saat menukar kode OAuth Google. Periksa konfigurasi Client ID, Secret, dan Redirect URI.' });
+    }
+    params.delete('gsc');
+    const clean = params.toString();
+    const nextUrl = `${window.location.pathname}${clean ? `?${clean}` : ''}`;
+    window.history.replaceState({}, '', nextUrl);
+  }, []);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (newPassword.length < 10) {
-      setError('Password baru harus minimal 10 karakter.');
+    if (newPassword.length < 12) {
+      setError('Password baru harus minimal 12 karakter.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -51,6 +69,15 @@ export const DashboardSettings: React.FC<DashboardSettingsProps> = ({
 
   return (
     <div className="dash-stack">
+      {gscBanner && (
+        <div
+          className={`alert-box ${gscBanner.kind === 'success' ? 'alert-success' : gscBanner.kind === 'warning' ? 'alert-warning' : 'alert-error'}`}
+          role={gscBanner.kind === 'error' ? 'alert' : 'status'}
+        >
+          <Icon name={gscBanner.kind === 'success' ? 'check' : gscBanner.kind === 'warning' ? 'lock' : 'x'} size={16} />
+          <span>{gscBanner.text}</span>
+        </div>
+      )}
       <GoogleConnectionPanel activeProject={activeProject} onRefreshAll={onRefreshAll} />
 
       <div className="dash-two-col">
@@ -83,32 +110,32 @@ export const DashboardSettings: React.FC<DashboardSettingsProps> = ({
                 onChange={(e) => setCurrentPassword(e.target.value)}
               />
             </label>
-            <label className="field" htmlFor="pw-new">
-              <span>Password Baru (min. 10 karakter)</span>
+            <div className="field">
+              <label htmlFor="pw-new">Password Baru (min. 12 karakter)</label>
               <input
                 id="pw-new"
                 name="newPassword"
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={10}
+                minLength={12}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
               />
-            </label>
-            <label className="field" htmlFor="pw-confirm">
-              <span>Konfirmasi Password Baru</span>
+            </div>
+            <div className="field">
+              <label htmlFor="pw-confirm">Konfirmasi Password Baru</label>
               <input
                 id="pw-confirm"
                 name="confirmPassword"
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={10}
+                minLength={12}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
               />
-            </label>
+            </div>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
               {submitting ? 'Memperbarui...' : 'Perbarui Password & Logout Semua Sesi'}
             </button>

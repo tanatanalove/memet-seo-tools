@@ -103,6 +103,94 @@ export interface GoogleProperty {
   permissionLevel: string;
 }
 
+export interface SitemapFileReport {
+  sourceUrl: string;
+  validXml: boolean;
+  type: 'urlset' | 'sitemapindex' | 'unknown';
+  issues: string[];
+  httpStatus: number;
+  bytes: number;
+  contentType: string;
+  redirectCount: number;
+  parentSitemap?: string;
+  childSitemaps: Array<{ loc: string; lastmod: string | null }>;
+  urlCount: number;
+  uniqueUrlCount: number;
+  duplicateCount: number;
+  duplicateSamples: string[];
+  lastmod: { present: number; missing: number; invalid: number; oldest: string | null; newest: string | null };
+  images: { total: number; unique: number; duplicateCount: number; samples: string[] };
+}
+
+export interface SitemapReport {
+  projectId: string;
+  domain: string;
+  analyzedAt: string;
+  robotsTxt: {
+    url: string;
+    accessible: boolean;
+    httpStatus: number | null;
+    code: string | null;
+    sitemapsDeclared: string[];
+  };
+  totals: {
+    filesAnalyzed: number;
+    validXmlFiles: number;
+    invalidXmlFiles: number;
+    urlCount: number;
+    uniqueUrlCount: number;
+    duplicateCount: number;
+    lastmodPresent: number;
+    lastmodMissing: number;
+    lastmodInvalid: number;
+    imageLocTotal: number;
+    imageLocUnique: number;
+    childSitemapsTruncated: boolean;
+  };
+  files: SitemapFileReport[];
+  errors: Array<{ url: string; code: string; message: string }>;
+  dataStatus: string;
+  note: string;
+}
+
+export interface IndexInspectionItem {
+  url: string;
+  verdict: string;
+  coverageState: string | null;
+  robotsTxtState: string | null;
+  indexingState: string | null;
+  pageFetchState: string | null;
+  lastCrawlTime: string | null;
+  googleCanonical: string | null;
+  userCanonical: string | null;
+  crawledAs: string | null;
+  mobileUsabilityVerdict: string | null;
+  richResultsVerdict: string | null;
+  inspectionResultLink: string | null;
+  checkedAt: string;
+  dataSource: string;
+  cached?: boolean;
+}
+
+export interface IndexQuotaInfo {
+  day: string;
+  used: number;
+  softCap: number;
+  googleDailyLimit: number;
+  remaining: number;
+}
+
+export interface IndexHistoryResponse {
+  ok: true;
+  projectId: string;
+  gscProperty: string | null;
+  gscStatus: string;
+  ready: boolean;
+  quota: IndexQuotaInfo;
+  history: IndexInspectionItem[];
+  readOnlyNote: string;
+}
+
 // Keep CSRF token strictly in JS memory (never localStorage or URL)
 let memoryCsrfToken: string | null = null;
 
@@ -212,6 +300,32 @@ export const api = {
     return request<{ ok: true; connected: false }>('/api/v1/google/disconnect', {
       method: 'POST',
       body: JSON.stringify({}),
+    });
+  },
+  async getLatestSitemap(projectId: string) {
+    return request<{ ok: true; report: SitemapReport | null }>(`/api/v1/projects/${encodeURIComponent(projectId)}/sitemap/latest`);
+  },
+  async analyzeSitemap(projectId: string, options: { sitemapUrl?: string; force?: boolean } = {}) {
+    return request<{ ok: true; cached: boolean; report: SitemapReport }>(`/api/v1/projects/${encodeURIComponent(projectId)}/sitemap/analyze`, {
+      method: 'POST',
+      body: JSON.stringify(options),
+    });
+  },
+  async getIndexHistory(projectId: string) {
+    return request<IndexHistoryResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/index-history`);
+  },
+  async checkIndexUrls(projectId: string, urls: string[], forceRefresh = false) {
+    return request<{
+      ok: true;
+      projectId: string;
+      gscProperty: string;
+      apiCallsMade: number;
+      quota: IndexQuotaInfo;
+      results: IndexInspectionItem[];
+      errors: Array<{ url: string; status: number; message: string }>;
+    }>(`/api/v1/projects/${encodeURIComponent(projectId)}/index-check`, {
+      method: 'POST',
+      body: JSON.stringify({ urls, forceRefresh }),
     });
   },
 };

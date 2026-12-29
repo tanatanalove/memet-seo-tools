@@ -169,6 +169,12 @@ export async function handleDeleteProject(request, env, projectId) {
   }
 
   await env.MEMET_SEO_KV.delete(PROJECT_KEY(projectId));
+  // Clean up project-scoped cached reports and history
+  await Promise.all([
+    env.MEMET_SEO_KV.delete(`sitemap_latest:${projectId}`),
+    env.MEMET_SEO_KV.delete(`ratelimit:sitemap:${projectId}`),
+    env.MEMET_SEO_KV.delete(`inspect_history:${projectId}`),
+  ]);
   const ids = (await env.MEMET_SEO_KV.get(USER_PROJECTS_KEY(auth.user.id), 'json')) || [];
   const nextIds = ids.filter((id) => id !== projectId);
   await env.MEMET_SEO_KV.put(USER_PROJECTS_KEY(auth.user.id), JSON.stringify(nextIds));

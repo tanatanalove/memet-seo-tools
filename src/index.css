@@ -1139,3 +1139,42 @@ img, svg { max-width: 100%; }
   .project-form-btn { grid-column: span 1; }
   .project-meta { grid-template-columns: 1fr; }
 }
+
+/* ---- Phase 3 Tool Panels ---- */
+.src-err { background: rgba(239, 68, 68, 0.16); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.38); }
+.tool-action-bar { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.tool-url-field { flex: 1; min-width: 240px; }
+.tool-form-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.check-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 0.84rem; color: var(--muted); cursor: pointer; }
+.check-inline input { accent-color: var(--accent); width: 16px; height: 16px; }
+.field textarea {
+  width: 100%;
+  background: rgba(2, 6, 23, 0.6);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 13px;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  resize: vertical;
+}
+.field textarea:focus { outline: 2px solid var(--accent-bright); border-color: transparent; }
+.quota-strip {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.48);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.quota-strip strong { color: var(--white); font-family: var(--font-mono); }
+.table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+.dash-table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 0.82rem; }
+.dash-table th, .dash-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+.dash-table th { background: rgba(2, 6, 23, 0.55); color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+.dash-table tr:last-child td { border-bottom: 0; }
+.dash-table td.mono { word-break: break-all; max-width: 280px; }

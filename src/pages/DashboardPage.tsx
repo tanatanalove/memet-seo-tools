@@ -5,6 +5,8 @@ import { DashboardOverview } from '../components/DashboardOverview';
 import { ProjectsManager } from '../components/ProjectsManager';
 import { DashboardSettings } from '../components/DashboardSettings';
 import { ModulePreviewPanel } from '../components/ModulePreviewPanel';
+import { SitemapAnalyzerPanel } from '../components/SitemapAnalyzerPanel';
+import { IndexCheckerPanel } from '../components/IndexCheckerPanel';
 import {
   api,
   ApiError,
@@ -240,7 +242,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
               onRefreshAll={loadWorkspaceData}
             />
           )}
-          {activeTab !== 'overview' && activeTab !== 'projects' && activeTab !== 'settings' && (
+          {activeTab === 'index-checker' && (
+            <IndexCheckerPanel
+              activeProject={activeProject}
+              onOpenSettings={() => navigateTab('settings')}
+              onOpenProjects={() => navigateTab('projects')}
+            />
+          )}
+          {activeTab === 'sitemap-analyzer' && (
+            <SitemapAnalyzerPanel
+              activeProject={activeProject}
+              onOpenProjects={() => navigateTab('projects')}
+            />
+          )}
+          {activeTab !== 'overview' && activeTab !== 'projects' && activeTab !== 'settings' && activeTab !== 'index-checker' && activeTab !== 'sitemap-analyzer' && (
             <ModulePreviewPanel
               moduleKey={activeTab}
               onOpenSettings={() => navigateTab('settings')}

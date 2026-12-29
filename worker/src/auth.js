@@ -111,9 +111,14 @@ async function createSession(env, user, request) {
   });
 
   const idxKey = USER_SESSIONS_KEY(user.id);
-  const idx = (await env.MEMET_SEO_KV.get(idxKey, 'json')) || [];
+  const rawIdx = (await env.MEMET_SEO_KV.get(idxKey, 'json')) || [];
+  // Prune stale/deleted session pointers before appending
+  const aliveChecks = await Promise.all(
+    rawIdx.slice(-25).map(async (h) => ((await env.MEMET_SEO_KV.get(SESSION_KEY(h))) ? h : null)),
+  );
+  const idx = aliveChecks.filter(Boolean);
   idx.push(tokenHash);
-  // Retain at most 20 recent session pointers
+  // Retain at most 20 recent active session pointers
   await env.MEMET_SEO_KV.put(idxKey, JSON.stringify(idx.slice(-20)), {
     expirationTtl: SESSION_TTL_SECONDS,
   });
@@ -196,7 +201,7 @@ async function tryBootstrapAdmin(env, username, password) {
     }
   }
 
-  if (!verified || !storedPassword) return null;
+  if (!verified || !storedPassword) return { verified: false, checked: true };
 
   const now = new Date().toISOString();
   const user = {
@@ -273,6 +278,9 @@ export async function handleLogin(request, env) {
     if (boot && boot.id) {
       user = boot;
       valid = true;
+    } else if (boot?.checked) {
+      // Avoid double PBKDF2 hashing when bootstrap already executed verifyPassword
+      valid = false;
     } else {
       // Constant-work verification against dummy hash to reduce enumeration timing leaks
       await verifyPassword(password, await getDummyHash());
