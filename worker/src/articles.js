@@ -390,6 +390,7 @@ export async function handleSaveArticleDraft(request, env, projectId) {
     return errorResponse('LIMIT_REACHED', `Maksimum ${ARTICLE_MAX_DRAFTS_PER_PROJECT} draft per proyek.`, 400);
   }
 
+  const nextStatus = quality.score >= 100 ? 'AUTO_SEO_READY' : 'DRAFT_NEEDS_HUMAN_REVIEW';
   const draft = {
     id: draftId,
     projectId: project.id,
@@ -400,7 +401,7 @@ export async function handleSaveArticleDraft(request, env, projectId) {
     metaDescription,
     slug,
     content,
-    status: 'DRAFT_NEEDS_HUMAN_REVIEW',
+    status: nextStatus,
     quality,
     createdAt: existingIdx >= 0 ? drafts[existingIdx].createdAt : now,
     updatedAt: now,
@@ -410,7 +411,15 @@ export async function handleSaveArticleDraft(request, env, projectId) {
   else drafts.unshift(draft);
 
   await env.MEMET_SEO_KV.put(ARTICLES_KEY(project.id), JSON.stringify(drafts));
-  await appendActivity(env, auth.user.id, 'articles.draft_saved', `Menyimpan draft artikel "${title}" (menunggu review manusia).`, 'articles');
+  await appendActivity(
+    env,
+    auth.user.id,
+    'articles.draft_saved',
+    nextStatus === 'AUTO_SEO_READY'
+      ? `Menyimpan artikel SEO 100/100 "${title}" (AUTO_SEO_READY).`
+      : `Menyimpan draft artikel "${title}" (${quality.score}/100).`,
+    'articles',
+  );
   return jsonResponse({ ok: true, draft }, existingIdx >= 0 ? 200 : 201);
 }
 

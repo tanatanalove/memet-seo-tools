@@ -587,8 +587,8 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
                 UNIK {uniqueness.uniquenessPct}%
               </span>
             )}
-            <span className={`src-badge ${quality && quality.score >= 85 ? 'src-live' : 'src-off'}`}>
-              {quality ? `SKOR ${quality.score}/100` : 'HUMAN REVIEW'}
+            <span className={`src-badge ${quality && quality.score >= 100 ? 'src-live' : quality && quality.score >= 85 ? 'src-demo' : 'src-off'}`}>
+              {quality ? (quality.score >= 100 ? 'SIAP TERBIT · 100/100' : `SKOR ${quality.score}/100`) : 'AUTOPILOT SEO'}
             </span>
           </div>
         </div>
@@ -690,7 +690,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
               <div key={d.id} className="gsc-prop-row">
                 <div>
                   <strong>{d.title}</strong>
-                  <small>{d.keyword} · Skor: {d.quality.score}/100 ({d.quality.passedCount}/{d.quality.totalChecks} cek) · {d.status}</small>
+                  <small>{d.keyword} · Skor: {d.quality.score}/100 ({d.quality.passedCount}/{d.quality.totalChecks} cek) · {d.status === 'AUTO_SEO_READY' || d.quality.score >= 100 ? 'AUTO_SEO_READY' : 'PERLU_PERBAIKAN_OTOMATIS'}</small>
                 </div>
                 <div className="dash-inline-actions">
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => {

@@ -3,6 +3,7 @@ import { Icon } from './Icons';
 import {
   api,
   ApiError,
+  type IndexDiagnosis,
   type IndexHistoryResponse,
   type IndexInspectionItem,
   type WebsiteProject,
@@ -12,6 +13,7 @@ interface IndexCheckerPanelProps {
   activeProject: WebsiteProject | null;
   onOpenSettings: () => void;
   onOpenProjects: () => void;
+  onOpenAutopilot?: () => void;
 }
 
 function verdictClass(verdict: string) {
@@ -24,12 +26,15 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
   activeProject,
   onOpenSettings,
   onOpenProjects,
+  onOpenAutopilot,
 }) => {
   const [state, setState] = useState<IndexHistoryResponse | null>(null);
   const [urlInput, setUrlInput] = useState('');
   const [forceRefresh, setForceRefresh] = useState(false);
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [diagnosingUrl, setDiagnosingUrl] = useState<string | null>(null);
+  const [diagnoses, setDiagnoses] = useState<Record<string, IndexDiagnosis>>({});
   const [latestResults, setLatestResults] = useState<IndexInspectionItem[]>([]);
   const [apiErrors, setApiErrors] = useState<Array<{ url: string; status: number; message: string }>>([]);
   const [error, setError] = useState<string | null>(null);
@@ -51,9 +56,41 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
     setState(null);
     setLatestResults([]);
     setApiErrors([]);
+    setDiagnoses({});
     if (!activeProject) return;
     loadHistory(activeProject.id);
   }, [activeProject?.id]);
+
+  const handleDiagnoseOne = async (item: IndexInspectionItem) => {
+    if (!activeProject) return;
+    setDiagnosingUrl(item.url);
+    setError(null);
+    try {
+      const res = await api.diagnoseIndexUrl(activeProject.id, item.url, item);
+      setDiagnoses((prev) => ({ ...prev, [item.url]: res.diagnosis }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Gagal meneliti penyebab gagal indeks.');
+    } finally {
+      setDiagnosingUrl(null);
+    }
+  };
+
+  const handleDiagnoseAllFailed = async () => {
+    if (!activeProject) return;
+    const failed = displayItems.filter((i) => i.verdict !== 'PASS');
+    if (failed.length === 0) return;
+    setError(null);
+    for (const item of failed) {
+      setDiagnosingUrl(item.url);
+      try {
+        const res = await api.diagnoseIndexUrl(activeProject.id, item.url, item);
+        setDiagnoses((prev) => ({ ...prev, [item.url]: res.diagnosis }));
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : `Gagal diagnosa ${item.url}.`);
+      }
+    }
+    setDiagnosingUrl(null);
+  };
 
   const handleCheck = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -203,9 +240,21 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
         <div className="dash-card-head">
           <div>
             <h3>{latestResults.length > 0 ? 'Hasil Pemeriksaan Terbaru' : 'Riwayat Pemeriksaan Tersimpan'}</h3>
-            <p>Data autentik langsung dari Google URL Inspection API (cache 24 jam).</p>
+            <p>Data autentik langsung dari Google URL Inspection API (cache 24 jam) + Diagnosa Forensik live.</p>
           </div>
-          <span className="src-badge src-off">{displayItems.length} URL</span>
+          <div className="dash-inline-actions">
+            {displayItems.some((i) => i.verdict !== 'PASS') && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={Boolean(diagnosingUrl)}
+                onClick={handleDiagnoseAllFailed}
+              >
+                {diagnosingUrl ? 'Meneliti...' : 'Teliti Semua yang Gagal'}
+              </button>
+            )}
+            <span className="src-badge src-off">{displayItems.length} URL</span>
+          </div>
         </div>
 
         {displayItems.length === 0 ? (
@@ -223,8 +272,8 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
                   <th>Coverage State</th>
                   <th>Robots</th>
                   <th>Google Canonical</th>
-                  <th>User Canonical</th>
                   <th>Last Crawl</th>
+                  <th>Diagnosa</th>
                 </tr>
               </thead>
               <tbody>
@@ -239,8 +288,21 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
                     <td>{item.coverageState || '—'}</td>
                     <td>{item.robotsTxtState || '—'}</td>
                     <td className="mono">{item.googleCanonical || '—'}</td>
-                    <td className="mono">{item.userCanonical || '—'}</td>
                     <td>{item.lastCrawlTime ? new Date(item.lastCrawlTime).toLocaleString('id-ID') : '—'}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${item.verdict === 'PASS' ? 'btn-outline' : 'btn-primary'}`}
+                        disabled={Boolean(diagnosingUrl)}
+                        onClick={() => handleDiagnoseOne(item)}
+                      >
+                        {diagnosingUrl === item.url
+                          ? 'Meneliti...'
+                          : item.verdict === 'PASS'
+                            ? 'Audit Teknis'
+                            : 'Teliti Kesalahan'}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -248,6 +310,69 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
           </div>
         )}
       </section>
+
+      {Object.keys(diagnoses).length > 0 && (
+        <section className="dash-card">
+          <div className="dash-card-head">
+            <div>
+              <h3>Hasil Diagnosa Forensik Indeks ({Object.keys(diagnoses).length} URL)</h3>
+              <p>Akar masalah berdasarkan status Google + audit HTML live (HTTP, X-Robots-Tag, canonical, kata, heading, alt gambar).</p>
+            </div>
+            <span className="src-badge src-live">LIVE AUDIT</span>
+          </div>
+          <div className="dash-stack-sm">
+            {Object.entries(diagnoses).map(([url, d]) => (
+              <div key={url} className="setup-box">
+                <div className="dash-card-head" style={{ marginBottom: 8 }}>
+                  <div>
+                    <h4 style={{ margin: 0 }}>{d.title}</h4>
+                    <small className="mono">{url}</small>
+                  </div>
+                  <span className={`src-badge ${d.severity === 'ok' ? 'src-live' : d.severity === 'high' ? 'src-err' : 'src-demo'}`}>
+                    {d.category}
+                  </span>
+                </div>
+                <p style={{ margin: '0 0 8px' }}><strong>Akar masalah:</strong> {d.rootCause}</p>
+                {d.fetchNote && <p className="muted-sm" style={{ margin: '0 0 8px' }}>{d.fetchNote}</p>}
+                {d.liveAudit && (
+                  <div className="quota-strip" style={{ marginBottom: 10 }}>
+                    <span>HTTP <strong>{d.liveAudit.httpStatus}</strong></span>
+                    <span>Kata: <strong>{d.liveAudit.wordCount}</strong></span>
+                    <span>H1/H2: <strong>{d.liveAudit.h1Count}/{d.liveAudit.h2Count}</strong></span>
+                    <span>Title: <strong>{d.liveAudit.titleLength}</strong> kar</span>
+                    <span>Meta: <strong>{d.liveAudit.metaDescLength}</strong> kar</span>
+                    <span>Img tanpa alt: <strong>{d.liveAudit.missingAlt}/{d.liveAudit.totalImages}</strong></span>
+                    <span>Robots: <strong>{d.liveAudit.metaRobots || d.liveAudit.xRobotsTag || 'index, follow'}</strong></span>
+                  </div>
+                )}
+                {d.liveAudit && d.liveAudit.findings.length > 0 && (
+                  <div style={{ marginBottom: 8 }}>
+                    <strong>Temuan Teknis Live ({d.liveAudit.findings.length}):</strong>
+                    <ul className="compact-list" style={{ marginTop: 4 }}>
+                      {d.liveAudit.findings.map((f, idx) => <li key={idx}>⚠️ {f}</li>)}
+                    </ul>
+                  </div>
+                )}
+                {d.recommendedFixes.length > 0 && (
+                  <div>
+                    <strong>Langkah Perbaikan Spesifik:</strong>
+                    <ul className="compact-list" style={{ marginTop: 4 }}>
+                      {d.recommendedFixes.map((f, idx) => <li key={idx}>✅ {f}</li>)}
+                    </ul>
+                  </div>
+                )}
+                {d.sendToAutopilot && onOpenAutopilot && (
+                  <div style={{ marginTop: 10 }}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAutopilot}>
+                      Perbaiki Konten di SEO Autopilot / Meditor
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

@@ -27,7 +27,7 @@ import {
 } from './google.js';
 import { handleDashboardOverview } from './dashboard.js';
 import { handleAnalyzeSitemap, handleGetLatestSitemap } from './sitemap.js';
-import { handleIndexCheck, handleIndexHistory } from './index-checker.js';
+import { handleIndexCheck, handleIndexDiagnose, handleIndexHistory } from './index-checker.js';
 import { handleImageAudit, handleImageOverview } from './image-intel.js';
 import { handleKeywordCluster, handleKeywordGscMining, handleKeywordResearch, handleKeywordStatus } from './keywords.js';
 import { handleTrafficIntelligence } from './traffic.js';
@@ -99,6 +99,9 @@ export async function routeRequest(request, env) {
 
   const indexCheckMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/index-check$/);
   if (method === 'POST' && indexCheckMatch) return handleIndexCheck(request, env, indexCheckMatch[1]);
+
+  const indexDiagMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/index-diagnose$/);
+  if (method === 'POST' && indexDiagMatch) return handleIndexDiagnose(request, env, indexDiagMatch[1]);
 
   const indexHistoryMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/index-history$/);
   if (method === 'GET' && indexHistoryMatch) return handleIndexHistory(request, env, indexHistoryMatch[1]);

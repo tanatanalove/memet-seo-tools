@@ -180,6 +180,7 @@ export async function safeExternalFetch(
       status: resp.status,
       finalUrl: check.url,
       contentType: resp.headers.get('Content-Type') || '',
+      xRobotsTag: resp.headers.get('X-Robots-Tag') || null,
       text: bodyResult.text,
       bytes: bodyResult.bytes,
       redirectChain,

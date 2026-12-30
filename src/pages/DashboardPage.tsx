@@ -254,6 +254,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
               activeProject={activeProject}
               onOpenSettings={() => navigateTab('settings')}
               onOpenProjects={() => navigateTab('projects')}
+              onOpenAutopilot={() => navigateTab('article-generator')}
             />
           )}
           {activeTab === 'sitemap-analyzer' && (

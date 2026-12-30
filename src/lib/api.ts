@@ -328,7 +328,50 @@ export const api = {
       body: JSON.stringify({ urls, forceRefresh }),
     });
   },
+  async diagnoseIndexUrl(projectId: string, url: string, inspection?: Partial<IndexInspectionItem>) {
+    return request<{ ok: true; url: string; diagnosis: IndexDiagnosis }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/index-diagnose`,
+      { method: 'POST', body: JSON.stringify({ url, inspection }) },
+    );
+  },
 };
+
+export interface IndexDiagnosis {
+  category: string;
+  severity: 'ok' | 'high' | 'medium';
+  title: string;
+  rootCause: string;
+  fixes: string[];
+  recommendedFixes: string[];
+  sendToAutopilot: boolean;
+  coverageState: string | null;
+  verdict: string | null;
+  robotsTxtState: string | null;
+  googleCanonical: string | null;
+  userCanonical: string | null;
+  lastCrawlTime: string | null;
+  fetchNote: string | null;
+  diagnosedAt: string;
+  liveAudit: {
+    httpStatus: number;
+    finalUrl: string;
+    redirectCount: number;
+    title: string;
+    titleLength: number;
+    metaDescLength: number;
+    metaRobots: string | null;
+    xRobotsTag: string | null;
+    canonical: string | null;
+    h1Count: number;
+    h2Count: number;
+    wordCount: number;
+    totalImages: number;
+    missingAlt: number;
+    internalLinks: number;
+    findings: string[];
+    fixes: string[];
+  } | null;
+}
 
 // ---- Phase 3.4–3.7 Types ----
 export interface ImageOverviewResponse {
