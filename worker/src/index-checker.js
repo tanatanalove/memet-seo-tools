@@ -412,16 +412,21 @@ export function classifyIndexIssue(inspection = {}, targetUrl = '') {
       sendToAutopilot: true,
     };
   }
-  if (cov.includes('discovered - currently not indexed') || cov.includes('ditemukan - saat ini tidak diindeks') || cov.includes('unknown to google')) {
+  if (
+    cov.includes('discovered - currently not indexed') ||
+    cov.includes('ditemukan - saat ini tidak diindeks') ||
+    cov.includes('unknown to google') ||
+    cov.includes('tidak dikenali oleh google')
+  ) {
     return {
       category: 'NOT_CRAWLED',
       severity: 'medium',
-      title: 'Ditemukan / Belum Pernah Dirayapi Googlebot',
-      rootCause: 'Google tahu URL ini (biasanya dari sitemap), tetapi belum sempat mengalokasikan prioritas crawl untuk membacanya.',
+      title: 'Artikel Baru — Belum Pernah Dirayapi Googlebot',
+      rootCause: 'Google belum pernah mengunjungi URL ini (wajar untuk artikel baru < 7 hari). Jika artikel sudah HTTP 200, canonical tepat, dan bebas noindex, masalahnya bukan di isi artikel — melainkan Google belum menjadwalkan crawl.',
       fixes: [
-        'Tambahkan minimal 2 tautan internal dari halaman yang sudah terindeks (mis. beranda atau hub /artikel).',
-        'Pastikan URL tercantum di sitemap XML aktif dengan tag <lastmod> terbaru.',
-        'Pastikan kecepatan server cepat dan tidak ada error sementara saat dirayapi.',
+        'Langkah 1 (Tercepat): Klik tombol "Buka di Google Search Console (Minta Pengindeksan)" di bawah, lalu klik "Minta Pengindeksan" 1 kali (Google tidak menyediakan API otomatis untuk blog).',
+        'Langkah 2 (Wajib SEO): Tambahkan tautan internal langsung ke artikel ini dari Beranda atau halaman layanan yang sudah terindeks agar Googlebot segera menemukannya.',
+        'Langkah 3 (Pantau): Pastikan sitemap-index.xml dan sitemap-articles.xml aktif di Google Search Console, lalu cek ulang 2–7 hari kemudian.',
       ],
       sendToAutopilot: true,
     };
@@ -628,6 +633,7 @@ export async function handleIndexDiagnose(request, env, projectId, fetchImpl = f
       liveAudit,
       fetchNote,
       recommendedFixes: allFixes,
+      inspectionResultLink: inspection.inspectionResultLink || null,
       diagnosedAt: new Date().toISOString(),
     },
   });

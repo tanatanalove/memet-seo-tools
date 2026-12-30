@@ -18,14 +18,19 @@ const AUTOPILOT_SEEDS = [
 ];
 
 const SERVICE_LINK_MAP = [
-  { match: /sekolah|ppdb|madrasah|pesantren|kampus|universitas/i, url: 'https://memet.web.id/jasa-website-sekolah', anchor: 'jasa website sekolah dan PPDB online' },
-  { match: /android|apk|play store|aplikasi|kasir|pos/i, url: 'https://memet.web.id/jasa-aplikasi-android', anchor: 'jasa pembuatan aplikasi Android' },
-  { match: /berita|media|portal/i, url: 'https://memet.web.id/jasa-website-berita', anchor: 'jasa website portal berita SEO' },
-  { match: /toko|umkm|katalog|kuliner|e-commerce|ecommerce/i, url: 'https://memet.web.id/jasa-toko-online', anchor: 'jasa pembuatan toko online UMKM' },
-  { match: /seo|ranking|google|indeks|index|trafik/i, url: 'https://memet.web.id/jasa-seo', anchor: 'layanan optimasi SEO website' },
+  { match: /sekolah|ppdb|madrasah|kampus|universitas/i, url: 'https://memet.web.id/jasa-website-sekolah', anchor: 'jasa website sekolah dan PPDB online' },
+  { match: /pesantren|pondok|santri|tpq|yayasan/i, url: 'https://memet.web.id/jasa-website-pesantren', anchor: 'jasa website pesantren dan yayasan' },
+  { match: /android|apk|play store|aplikasi|kasir|pos/i, url: 'https://memet.web.id/jasa-pembuatan-aplikasi-android', anchor: 'jasa pembuatan aplikasi Android' },
+  { match: /desa|kelurahan|pemerintah|kantor desa/i, url: 'https://memet.web.id/jasa-website-desa', anchor: 'jasa website desa digital' },
+  { match: /kontraktor|bangunan|arsitek|konstruksi/i, url: 'https://memet.web.id/jasa-website-kontraktor', anchor: 'jasa website kontraktor profesional' },
+  { match: /properti|rumah|perumahan|kavling|agen/i, url: 'https://memet.web.id/jasa-website-properti', anchor: 'jasa website properti dan developer' },
+  { match: /toko|online|katalog|kuliner|e-commerce|ecommerce/i, url: 'https://memet.web.id/jasa-toko-online', anchor: 'jasa pembuatan toko online UMKM' },
+  { match: /umkm|usaha kecil|warung|kedai|lokal/i, url: 'https://memet.web.id/jasa-website-umkm', anchor: 'jasa pembuatan website UMKM' },
   { match: /perusahaan|company|profil|korporat|cv|pt/i, url: 'https://memet.web.id/jasa-website-perusahaan', anchor: 'jasa website perusahaan profesional' },
   { match: /klinik|dokter|rumah sakit|kesehatan|apotek/i, url: 'https://memet.web.id/jasa-website-klinik', anchor: 'jasa website klinik dan kesehatan' },
-  { match: /travel|tour|wisata|rental|hotel|homestay/i, url: 'https://memet.web.id/jasa-website-travel', anchor: 'jasa website travel dan wisata' },
+  { match: /travel|tour|wisata|rental|hotel|homestay/i, url: 'https://memet.web.id/jasa-website-wisata', anchor: 'jasa website wisata dan travel' },
+  { match: /lombok|mataram|ntb/i, url: 'https://memet.web.id/jasa-website-lombok', anchor: 'jasa pembuatan website Lombok' },
+  { match: /sistem|web app|custom|dashboard|erp|saas|berita|media|portal/i, url: 'https://memet.web.id/jasa-aplikasi-web-custom', anchor: 'jasa aplikasi web custom profesional' },
 ];
 
 const DEFAULT_LINK = { url: 'https://memet.web.id/', anchor: 'layanan pembuatan website profesional Memet Digital' };

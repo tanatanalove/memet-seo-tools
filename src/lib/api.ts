@@ -351,6 +351,7 @@ export interface IndexDiagnosis {
   userCanonical: string | null;
   lastCrawlTime: string | null;
   fetchNote: string | null;
+  inspectionResultLink?: string | null;
   diagnosedAt: string;
   liveAudit: {
     httpStatus: number;

@@ -376,13 +376,21 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
                     </ul>
                   </div>
                 )}
-                {d.sendToAutopilot && onOpenAutopilot && (
-                  <div style={{ marginTop: 10 }}>
-                    <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAutopilot}>
+                <div className="dash-inline-actions" style={{ marginTop: 12 }}>
+                  <a
+                    className="btn btn-primary btn-sm"
+                    href={d.inspectionResultLink || `https://search.google.com/search-console/inspect?resource_id=${encodeURIComponent(state?.gscProperty || `sc-domain:${activeProject.domain}`)}&url=${encodeURIComponent(url)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Buka di Google Search Console (Minta Pengindeksan)
+                  </a>
+                  {d.sendToAutopilot && onOpenAutopilot && (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={onOpenAutopilot}>
                       Perbaiki Konten di SEO Autopilot / Meditor
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             ))}
           </div>
