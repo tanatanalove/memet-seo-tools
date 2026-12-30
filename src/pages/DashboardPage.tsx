@@ -52,6 +52,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
   const [projects, setProjects] = useState<WebsiteProject[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
+  const loadWorkspaceData = useCallback(async () => {
+    const [ov, prj] = await Promise.all([api.overview(), api.listProjects()]);
+    setOverview(ov);
+    setProjects(prj.projects);
+    setActiveProjectId(prj.activeProjectId);
+  }, []);
+
   const navigateTab = useCallback((tab: string) => {
     setActiveTab(tab);
     setDrawerOpen(false);
@@ -59,14 +66,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
     if (window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
-  }, []);
-
-  const loadWorkspaceData = useCallback(async () => {
-    const [ov, prj] = await Promise.all([api.overview(), api.listProjects()]);
-    setOverview(ov);
-    setProjects(prj.projects);
-    setActiveProjectId(prj.activeProjectId);
-  }, []);
+    if (tab === 'overview') {
+      loadWorkspaceData().catch(() => undefined);
+    }
+  }, [loadWorkspaceData]);
 
   useEffect(() => {
     document.title = 'Dashboard — MEMET SEO TOOLS';

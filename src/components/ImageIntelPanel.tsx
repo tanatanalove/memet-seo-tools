@@ -103,7 +103,7 @@ export const ImageIntelPanel: React.FC<ImageIntelPanelProps> = ({ activeProject,
           <article className="dash-kpi">
             <h3>Audit On-Page &lt;img&gt;</h3>
             <p className="dash-kpi-val">{audit?.onPage.totalImages ?? '—'}</p>
-            <small>{audit ? `${audit.onPage.missingAlt ?? 0} tanpa alt` : 'Belum diaudit'}</small>
+            <small>{audit ? `${audit.onPage.missingAlt ?? 0} tanpa alt · ${audit.onPage.emptyAlt ?? 0} alt kosong` : 'Belum diaudit'}</small>
           </article>
           <article className="dash-kpi">
             <h3>Format Non-Modern</h3>

@@ -79,19 +79,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({ data, load
               <h3>Keyword Opportunities</h3>
               <p>Rekomendasi kata kunci potensial berdasarkan data nyata.</p>
             </div>
-            <span className="src-badge src-off">NOT CONNECTED</span>
+            {m?.keywordOpportunities ? renderSourceBadge(m.keywordOpportunities.source) : <span className="src-badge src-off">NOT CONNECTED</span>}
           </div>
           <div className="dash-empty-inner">
             <Icon name="sparkles" size={24} />
             <p>
-              Belum ada data keyword live yang ditarik. Tambahkan proyek website dan hubungkan integrasi resmi untuk mengaktifkan analisis peluang keyword.
+              {m?.keywordOpportunities?.source === 'LIVE'
+                ? `Ditemukan ${m.keywordOpportunities.value} peluang dari data GSC 28 hari (${m.keywordOpportunities.label}).`
+                : 'Belum ada data keyword live yang ditarik. Buka Organic Traffic atau Keyword Research untuk melihat peluang dari data GSC nyata.'}
             </p>
             <div className="dash-inline-actions">
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('projects')}>
-                Kelola Website Projects
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => onNavigate('organic-traffic')}>
+                Buka Organic Traffic
               </button>
               <button type="button" className="btn btn-outline btn-sm" onClick={() => onNavigate('keyword-research')}>
-                Lihat Modul
+                Keyword Research
               </button>
             </div>
           </div>

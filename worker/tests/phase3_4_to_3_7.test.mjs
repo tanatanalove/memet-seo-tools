@@ -356,3 +356,41 @@ test('Phase 3.7: Article brief, quality checks, LLM_NOT_CONFIGURED honesty, mock
   assert.equal(genRes.status, 'DRAFT_NEEDS_HUMAN_REVIEW');
   assert.equal(genRes.quality.humanReviewRequired, true);
 });
+
+test('Phase 4.3: Dashboard Overview syncs live cached sitemap, URL inspection, and GSC traffic metrics honestly', async () => {
+  const { handleDashboardOverview } = await import('../src/dashboard.js');
+  const env = makeEnv({ GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'csec', TOKEN_ENCRYPTION_KEY: randomToken(32) });
+  const { cookie, csrf } = await seedAndLogin(env, 'awik');
+  const p = (await (await handleCreateProject(makeReq('/api/v1/projects', {
+    method: 'POST', cookie, csrf, body: { name: 'Memet Digital', domain: 'memet.web.id' },
+  }), env)).json()).project;
+  await env.MEMET_SEO_KV.put(`project:${p.id}`, JSON.stringify({ ...p, gscProperty: 'sc-domain:memet.web.id', googleConnected: true }));
+  await env.MEMET_SEO_KV.put('gsc_tokens:usr_awik', JSON.stringify({ placeholder: true }));
+  await env.MEMET_SEO_KV.put(`sitemap_latest:${p.id}`, JSON.stringify({ totals: { urlCount: 63, filesAnalyzed: 2 } }));
+  await env.MEMET_SEO_KV.put(`inspect_history:${p.id}`, JSON.stringify([
+    { url: 'https://memet.web.id/', verdict: 'PASS' },
+    { url: 'https://memet.web.id/old', verdict: 'NEUTRAL' },
+  ]));
+  await env.MEMET_SEO_KV.put(`cache:traffic:${p.id}`, JSON.stringify({
+    property: 'sc-domain:memet.web.id',
+    period: { current: { startDate: '2026-12-01', endDate: '2026-12-28' } },
+    insights: {
+      currentSummary: { clicks: 4, impressions: 110, ctr: 0.03636, position: 5.2 },
+      strikingDistance: [{ query: 'jasa website' }],
+      ctrOpportunities: [],
+    },
+  }));
+
+  const ov = await (await handleDashboardOverview(makeReq('/api/v1/dashboard/overview', { cookie }), env)).json();
+  assert.equal(ov.gscStatus, 'CONNECTED');
+  assert.equal(ov.metrics.totalWebsites.value, 1);
+  assert.equal(ov.metrics.totalUrlsDiscovered.value, 63);
+  assert.equal(ov.metrics.totalUrlsDiscovered.source, 'LIVE');
+  assert.equal(ov.metrics.indexedUrls.value, 1);
+  assert.equal(ov.metrics.notIndexedUrls.value, 1);
+  assert.equal(ov.metrics.organicClicks.value, 4);
+  assert.equal(ov.metrics.organicImpressions.value, 110);
+  assert.equal(ov.metrics.averageCtr.value, '3.64%');
+  assert.equal(ov.metrics.averagePosition.value, '5.2');
+  assert.equal(ov.metrics.keywordOpportunities.value, 1);
+});
