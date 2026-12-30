@@ -334,7 +334,67 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ url, inspection }) },
     );
   },
+  async getSiteAudit(projectId: string) {
+    return request<{ ok: true; projectId: string; domain: string; audit: SiteAuditReport | null }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/site-audit`,
+    );
+  },
+  async scanSiteAudit(projectId: string) {
+    return request<{ ok: true; audit: SiteAuditReport }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/site-audit/scan`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
 };
+
+export interface SiteAuditIssue {
+  severity: 'high' | 'medium' | 'low';
+  text: string;
+}
+
+export interface SiteAuditUrlItem {
+  url: string;
+  type: 'core' | 'article' | 'service' | 'demo' | 'other';
+  title: string | null;
+  category: string;
+  summary: string | null;
+  coverUrl: string | null;
+  coverAlt: string | null;
+  publishedAt: string | null;
+  source: string;
+  gscVerdict: string | null;
+  gscCoverage: string | null;
+  gscLastCrawl: string | null;
+  gscInspectionLink: string | null;
+  clicks: number | null;
+  impressions: number | null;
+  ctr: number | null;
+  position: number | null;
+  seoScore: number;
+  issues: SiteAuditIssue[];
+}
+
+export interface SiteAuditReport {
+  projectId: string;
+  domain: string;
+  scannedAt: string;
+  avgSeoScore: number;
+  counts: {
+    total: number;
+    core: number;
+    article: number;
+    service: number;
+    demo: number;
+    indexedPass: number;
+    notIndexed: number;
+    unchecked: number;
+    withIssues: number;
+    totalIssues: number;
+  };
+  sourcesUsed: Array<{ id: string; label: string; ok: boolean }>;
+  topQueries: Array<{ query: string; clicks: number; impressions: number; ctr: number; position: number }>;
+  urls: SiteAuditUrlItem[];
+}
 
 export interface IndexDiagnosis {
   category: string;

@@ -28,6 +28,7 @@ import {
 import { handleDashboardOverview } from './dashboard.js';
 import { handleAnalyzeSitemap, handleGetLatestSitemap } from './sitemap.js';
 import { handleIndexCheck, handleIndexDiagnose, handleIndexHistory } from './index-checker.js';
+import { handleSiteAuditGet, handleSiteAuditScan } from './site-audit.js';
 import { handleImageAudit, handleImageOverview } from './image-intel.js';
 import { handleKeywordCluster, handleKeywordGscMining, handleKeywordResearch, handleKeywordStatus } from './keywords.js';
 import { handleTrafficIntelligence } from './traffic.js';
@@ -102,6 +103,13 @@ export async function routeRequest(request, env) {
 
   const indexDiagMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/index-diagnose$/);
   if (method === 'POST' && indexDiagMatch) return handleIndexDiagnose(request, env, indexDiagMatch[1]);
+
+  // Phase 7 — Full-Site Auto-Discovery & Comprehensive SEO Audit Hub
+  const siteAuditScanMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/site-audit\/scan$/);
+  if (method === 'POST' && siteAuditScanMatch) return handleSiteAuditScan(request, env, siteAuditScanMatch[1]);
+
+  const siteAuditGetMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/site-audit$/);
+  if (method === 'GET' && siteAuditGetMatch) return handleSiteAuditGet(request, env, siteAuditGetMatch[1]);
 
   const indexHistoryMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/index-history$/);
   if (method === 'GET' && indexHistoryMatch) return handleIndexHistory(request, env, indexHistoryMatch[1]);

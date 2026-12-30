@@ -11,6 +11,7 @@ import { ImageIntelPanel } from '../components/ImageIntelPanel';
 import { KeywordResearchPanel } from '../components/KeywordResearchPanel';
 import { OrganicTrafficPanel } from '../components/OrganicTrafficPanel';
 import { ArticleGeneratorPanel } from '../components/ArticleGeneratorPanel';
+import { SiteAuditPanel } from '../components/SiteAuditPanel';
 import {
   api,
   ApiError,
@@ -291,7 +292,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
               onOpenProjects={() => navigateTab('projects')}
             />
           )}
-          {!['overview', 'projects', 'settings', 'index-checker', 'sitemap-analyzer', 'image-index', 'keyword-research', 'keyword-clustering', 'organic-traffic', 'article-generator'].includes(activeTab) && (
+          {activeTab === 'seo-audit' && (
+            <SiteAuditPanel
+              activeProject={activeProject}
+              onOpenProjects={() => navigateTab('projects')}
+              onOpenAutopilot={() => navigateTab('article-generator')}
+              onOpenSettings={() => navigateTab('settings')}
+            />
+          )}
+          {!['overview', 'projects', 'settings', 'index-checker', 'sitemap-analyzer', 'image-index', 'keyword-research', 'keyword-clustering', 'organic-traffic', 'article-generator', 'seo-audit'].includes(activeTab) && (
             <ModulePreviewPanel
               moduleKey={activeTab}
               onOpenSettings={() => navigateTab('settings')}
