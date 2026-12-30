@@ -20,7 +20,12 @@ function utcDay() {
 
 export function getLlmProviderStatus(env) {
   if (env?.GEMINI_API_KEY) return { configured: true, provider: 'gemini', model: env.GEMINI_MODEL || 'gemini-2.5-flash' };
-  if (env?.OPENAI_API_KEY) return { configured: true, provider: 'openai', model: env.OPENAI_MODEL || 'gpt-4o-mini' };
+  if (env?.OPENAI_API_KEY) {
+    const baseUrl = String(env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const provider = baseUrl.includes('ai.falahw.my.id') ? 'cet-ai' : 'openai';
+    const defaultModel = provider === 'cet-ai' ? 'colab-dolphin-3-8b' : 'gpt-4o-mini';
+    return { configured: true, provider, model: env.OPENAI_MODEL || defaultModel, baseUrl };
+  }
   return { configured: false, provider: 'none', model: null };
 }
 
@@ -167,8 +172,30 @@ async function callConfiguredLlm(env, prompt, fetchImpl = fetch) {
     return { ok: true, provider: 'gemini', model: status.model, text };
   }
 
-  // OpenAI fallback if OPENAI_API_KEY is configured
-  const resp = await fetchImpl('https://api.openai.com/v1/chat/completions', {
+  // OpenAI-compatible provider (supports custom OPENAI_BASE_URL such as CET AI Unified Hub)
+  const baseUrl = status.baseUrl || 'https://api.openai.com/v1';
+
+  // Preflight GPU status check for CET AI Colab worker
+  if (status.provider === 'cet-ai') {
+    try {
+      const origin = new URL(baseUrl).origin;
+      const healthResp = await fetchImpl(`${origin}/health`);
+      if (healthResp.ok) {
+        const healthJson = await healthResp.json();
+        if (healthJson && healthJson.gpu_online === false) {
+          return {
+            ok: false,
+            code: 'LLM_WORKER_OFFLINE',
+            message: 'Worker GPU Colab di ai.falahw.my.id sedang offline (gpu_online: false). Nyalakan Cell 16 di Google Colab lalu coba lagi.',
+          };
+        }
+      }
+    } catch {
+      // Proceed to chat/completions if health probe itself is unavailable
+    }
+  }
+
+  const resp = await fetchImpl(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${env.OPENAI_API_KEY}`,
@@ -181,13 +208,14 @@ async function callConfiguredLlm(env, prompt, fetchImpl = fetch) {
         { role: 'user', content: prompt },
       ],
       temperature: 0.5,
+      max_tokens: 1600,
     }),
   });
   if (!resp.ok) return { ok: false, code: 'LLM_API_ERROR', status: resp.status };
   const data = await resp.json();
   const text = data?.choices?.[0]?.message?.content || '';
   if (!text) return { ok: false, code: 'LLM_EMPTY_RESPONSE' };
-  return { ok: true, provider: 'openai', model: status.model, text };
+  return { ok: true, provider: status.provider, model: status.model, text };
 }
 
 export async function handleArticleStatus(request, env, projectId) {
@@ -295,13 +323,17 @@ export async function handleArticleGenerate(request, env, projectId, fetchImpl =
     'Jangan mengklaim jaminan ranking #1 Google.',
   ].join('\n\n');
 
-  await env.MEMET_SEO_KV.put(rlKey, String(rlCount + 1), { expirationTtl: 3600 });
-  await env.MEMET_SEO_KV.put(ARTICLE_BUDGET_KEY(auth.user.id, budget.day), String(budget.used + 1), { expirationTtl: 60 * 60 * 48 });
-
   const llmRes = await callConfiguredLlm(env, prompt, fetchImpl);
   if (!llmRes.ok) {
+    if (llmRes.code === 'LLM_WORKER_OFFLINE') {
+      return errorResponse('LLM_WORKER_OFFLINE', llmRes.message, 503);
+    }
     return errorResponse('LLM_API_ERROR', 'Gagal menghasilkan draft artikel dari provider LLM.', 502);
   }
+
+  // Only charge rate-limit / daily budget when generation actually succeeds
+  await env.MEMET_SEO_KV.put(rlKey, String(rlCount + 1), { expirationTtl: 3600 });
+  await env.MEMET_SEO_KV.put(ARTICLE_BUDGET_KEY(auth.user.id, budget.day), String(budget.used + 1), { expirationTtl: 60 * 60 * 48 });
 
   const quality = evaluateArticleQuality({
     title: brief.seoMetadata.titleTemplate,

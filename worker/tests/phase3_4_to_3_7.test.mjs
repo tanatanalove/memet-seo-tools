@@ -394,3 +394,52 @@ test('Phase 4.3: Dashboard Overview syncs live cached sitemap, URL inspection, a
   assert.equal(ov.metrics.averagePosition.value, '5.2');
   assert.equal(ov.metrics.keywordOpportunities.value, 1);
 });
+
+test('Phase 4.4: OpenAI-compatible CET AI gateway handles gpu_online=false honestly and generates drafts when online', async () => {
+  const envCet = makeEnv({
+    OPENAI_API_KEY: 'sk-test-unit-only',
+    OPENAI_BASE_URL: 'https://ai.falahw.my.id/v1',
+    OPENAI_MODEL: 'colab-dolphin-3-8b',
+  });
+  const { cookie, csrf } = await seedAndLogin(envCet, 'awik');
+  const p = (await (await handleCreateProject(makeReq('/api/v1/projects', {
+    method: 'POST', cookie, csrf, body: { name: 'Memet Digital', domain: 'memet.web.id' },
+  }), envCet)).json()).project;
+
+  // Offline Colab GPU returns 503 LLM_WORKER_OFFLINE
+  const offRes = await handleArticleGenerate(
+    makeReq(`/api/v1/projects/${p.id}/articles/generate`, {
+      method: 'POST', cookie, csrf, body: { keyword: 'jasa website profesional' },
+    }),
+    envCet,
+    p.id,
+    async (url) => {
+      assert.equal(String(url), 'https://ai.falahw.my.id/health');
+      return new Response(JSON.stringify({ ok: true, gpu_online: false }), { status: 200 });
+    },
+  );
+  assert.equal(offRes.status, 503);
+  assert.equal((await offRes.json()).error.code, 'LLM_WORKER_OFFLINE');
+
+  // Online Colab GPU returns generated draft with provider=cet-ai
+  const onRes = await (await handleArticleGenerate(
+    makeReq(`/api/v1/projects/${p.id}/articles/generate`, {
+      method: 'POST', cookie, csrf, body: { keyword: 'jasa website profesional' },
+    }),
+    envCet,
+    p.id,
+    async (url) => {
+      if (String(url) === 'https://ai.falahw.my.id/health') {
+        return new Response(JSON.stringify({ ok: true, gpu_online: true }), { status: 200 });
+      }
+      assert.equal(String(url), 'https://ai.falahw.my.id/v1/chat/completions');
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: '# Panduan Jasa Website Profesional\n\n## Kriteria\nCek portofolio.\n\n## Kesimpulan\nPilih sesuai kebutuhan.' } }],
+      }), { status: 200 });
+    },
+  )).json();
+  assert.equal(onRes.ok, true);
+  assert.equal(onRes.provider, 'cet-ai');
+  assert.equal(onRes.model, 'colab-dolphin-3-8b');
+  assert.equal(onRes.status, 'DRAFT_NEEDS_HUMAN_REVIEW');
+});
