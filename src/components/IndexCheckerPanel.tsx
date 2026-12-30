@@ -162,8 +162,10 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
             />
           </div>
           <div className="tool-form-footer">
-            <label className="check-inline">
+            <label className="check-inline" htmlFor="inspect-force-refresh">
               <input
+                id="inspect-force-refresh"
+                name="forceRefresh"
                 type="checkbox"
                 checked={forceRefresh}
                 onChange={(e) => setForceRefresh(e.target.checked)}

@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #080D18;
   --navy: #0B1220;
   --surface: #0F172A;
@@ -1081,7 +1082,7 @@ img, svg { max-width: 100%; }
 }
 .setup-box h4 { margin: 6px 0 0; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-bright); }
 .setup-box ul, .setup-box ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text); }
-.setup-box p { margin: 0; color: var(--text); word-break: break-all; }
+.setup-box p { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .gsc-props-list { display: grid; gap: 10px; }
 .gsc-prop-row {
   display: flex;
@@ -1128,6 +1129,10 @@ img, svg { max-width: 100%; }
   .dash-topbar { padding: 14px 16px; }
   .dash-content { padding: 16px 16px 40px; }
   .dash-select { display: none; }
+}
+@media (max-width: 640px) {
+  .dash-card-head { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .dash-card-head > div { width: 100%; }
 }
 @media (max-width: 560px) {
   .auth-topbar { flex-wrap: nowrap; }
@@ -1178,3 +1183,5 @@ img, svg { max-width: 100%; }
 .dash-table th { background: rgba(2, 6, 23, 0.55); color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
 .dash-table tr:last-child td { border-bottom: 0; }
 .dash-table td.mono { word-break: break-all; max-width: 280px; }
+.compact-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 0.84rem; color: var(--text); }
+.dash-card-head > div { min-width: 0; flex: 1; }

@@ -98,8 +98,17 @@ export const DashboardSettings: React.FC<DashboardSettingsProps> = ({
           )}
 
           <form className="auth-form" onSubmit={handlePasswordSubmit}>
-            <label className="field" htmlFor="pw-current">
-              <span>Password Saat Ini</span>
+            <input
+              type="text"
+              name="username"
+              autoComplete="username"
+              value={user.username}
+              readOnly
+              hidden
+              aria-hidden="true"
+            />
+            <div className="field">
+              <label htmlFor="pw-current">Password Saat Ini</label>
               <input
                 id="pw-current"
                 name="currentPassword"
@@ -109,7 +118,7 @@ export const DashboardSettings: React.FC<DashboardSettingsProps> = ({
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
               />
-            </label>
+            </div>
             <div className="field">
               <label htmlFor="pw-new">Password Baru (min. 12 karakter)</label>
               <input

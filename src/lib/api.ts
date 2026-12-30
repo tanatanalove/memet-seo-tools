@@ -329,3 +329,222 @@ export const api = {
     });
   },
 };
+
+// ---- Phase 3.4–3.7 Types ----
+export interface ImageOverviewResponse {
+  ok: true;
+  projectId: string;
+  domain: string;
+  limitationNotice: string;
+  sitemapInventory: {
+    available: boolean;
+    totalImageLoc: number | null;
+    uniqueImageLoc: number | null;
+    samples: string[];
+    analyzedAt: string | null;
+  };
+  gscImageSearch: {
+    status: string;
+    dataStatus: string;
+    startDate?: string;
+    endDate?: string;
+    rows: Array<{ keys?: string[]; clicks?: number; impressions?: number; ctr?: number; position?: number }>;
+    cached?: boolean;
+  };
+  latestAudit: ImageAuditReport | null;
+}
+
+export interface ImageAuditReport {
+  projectId: string;
+  domain: string;
+  auditedAt: string;
+  onPage: {
+    accessible: boolean;
+    httpStatus: number | null;
+    pageUrl: string;
+    totalImages: number;
+    missingAlt?: number;
+    emptyAlt?: number;
+    missingDimensions?: number;
+    nonModernFormat?: number;
+    missingLazyLoading?: number;
+    code?: string;
+    message?: string;
+    samples: Array<{ index: number; src: string; alt: string | null; width: string | null; height: string | null; loading: string | null; issues: string[] }>;
+  };
+  statusChecks: Array<{ url: string; status: number | null; ok: boolean; contentType?: string | null; contentLength?: number | null; note?: string }>;
+  limitationNotice: string;
+}
+
+export interface KeywordItem {
+  keyword: string;
+  searchVolume: number | null;
+  cpc: number | null;
+  keywordDifficulty: number | null;
+  intent: string;
+  isLongTail?: boolean;
+  clicks?: number;
+  impressions?: number;
+  ctr?: number;
+  position?: number | null;
+  source: string;
+}
+
+export interface KeywordCluster {
+  clusterId: string;
+  label: string;
+  intent: string;
+  count: number;
+  primaryKeyword: string;
+  totalVolume: number | null;
+  keywords: KeywordItem[];
+}
+
+export interface KeywordStatusResponse {
+  ok: true;
+  projectId: string;
+  dataForSeoConfigured: boolean;
+  providerStatus: string;
+  gscMiningReady: boolean;
+  gscStatus: string;
+  dailyBudget: { day: string; used: number; cap: number; remaining: number };
+  note: string;
+}
+
+export interface TrafficIntelligenceResponse {
+  ok: true;
+  projectId: string;
+  property?: string;
+  status: string;
+  dataStatus: string;
+  message?: string;
+  cached?: boolean;
+  period: { current: { startDate: string; endDate: string }; previous: { startDate: string; endDate: string } } | null;
+  insights: {
+    currentSummary: { clicks: number; impressions: number; ctr: number; position: number | null };
+    prevSummary: { clicks: number; impressions: number; ctr: number; position: number | null };
+    delta: { clicks: number; clicksPct: number | null; impressions: number; impressionsPct: number | null; ctrDelta: number; positionDelta: number | null };
+    strikingDistance: Array<{ query: string; clicks: number; impressions: number; ctr: number; position: number }>;
+    ctrOpportunities: Array<{ query: string; clicks: number; impressions: number; ctr: number; expectedCtr: number; position: number }>;
+    pageMovements: Array<{ page: string; clicks: number; prevClicks: number; clicksDelta: number; impressions: number; ctr: number; position: number | null }>;
+    trends: Array<{ date: string; clicks: number; impressions: number; ctr: number; position: number | null }>;
+  } | null;
+}
+
+export interface ArticleQuality {
+  wordCount: number;
+  keywordOccurrences: number;
+  keywordDensityPct: number;
+  h1Count: number;
+  h2Count: number;
+  linkCount: number;
+  passedCount: number;
+  totalChecks: number;
+  score: number;
+  checks: Array<{ id: string; label: string; pass: boolean; value: string }>;
+  humanReviewRequired: boolean;
+}
+
+export interface ArticleBrief {
+  keyword: string;
+  intent: string;
+  intentSource: string;
+  serpResearchStatus: string;
+  recommendedAngle: string;
+  seoMetadata: { titleTemplate: string; metaDescriptionTemplate: string; suggestedSlug: string };
+  outline: Array<{ level: string; heading: string }>;
+  internalLinkSuggestions: Array<{ url: string; relevanceScore: number; anchorSuggestion: string }>;
+  internalLinkNote: string;
+  reviewPolicy: string;
+}
+
+export interface ArticleDraft {
+  id: string;
+  projectId: string;
+  keyword: string;
+  intent: string;
+  title: string;
+  metaDescription: string;
+  slug: string;
+  content: string;
+  status: string;
+  quality: ArticleQuality;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArticleStatusResponse {
+  ok: true;
+  projectId: string;
+  llm: { configured: boolean; provider: string; model: string | null };
+  draftCount: number;
+  maxDrafts: number;
+  dailyBudget: { day: string; used: number; cap: number; remaining: number };
+  humanReviewPolicy: string;
+}
+
+export const phase3Api = {
+  imageOverview(projectId: string) {
+    return request<ImageOverviewResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/images/overview`);
+  },
+  imageAudit(projectId: string, payload: { pageUrl?: string; checkSitemapSamples?: boolean }) {
+    return request<{ ok: true; report: ImageAuditReport }>(`/api/v1/projects/${encodeURIComponent(projectId)}/images/audit`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  keywordStatus(projectId: string) {
+    return request<KeywordStatusResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/keywords/status`);
+  },
+  keywordResearch(projectId: string, seedKeyword: string) {
+    return request<{ ok: true; status: string; provider: string; items: KeywordItem[]; clusters: KeywordCluster[]; message?: string; cached?: boolean; longTailCount?: number }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/keywords/research`,
+      { method: 'POST', body: JSON.stringify({ seedKeyword }) },
+    );
+  },
+  keywordGscMining(projectId: string) {
+    return request<{ ok: true; status: string; dataStatus: string; items: KeywordItem[]; clusters: KeywordCluster[]; longTailCount?: number; startDate?: string; endDate?: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/keywords/gsc-mining`,
+    );
+  },
+  keywordCluster(projectId: string, keywords: string[]) {
+    return request<{ ok: true; source: string; totalKeywords: number; clusters: KeywordCluster[]; note: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/keywords/cluster`,
+      { method: 'POST', body: JSON.stringify({ keywords }) },
+    );
+  },
+  trafficIntelligence(projectId: string, refresh = false) {
+    return request<TrafficIntelligenceResponse>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/traffic/intelligence${refresh ? '?refresh=1' : ''}`,
+    );
+  },
+  articleStatus(projectId: string) {
+    return request<ArticleStatusResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/articles/status`);
+  },
+  listArticles(projectId: string) {
+    return request<{ ok: true; drafts: ArticleDraft[] }>(`/api/v1/projects/${encodeURIComponent(projectId)}/articles`);
+  },
+  articleBrief(projectId: string, keyword: string) {
+    return request<{ ok: true; brief: ArticleBrief }>(`/api/v1/projects/${encodeURIComponent(projectId)}/articles/brief`, {
+      method: 'POST',
+      body: JSON.stringify({ keyword }),
+    });
+  },
+  articleGenerate(projectId: string, keyword: string) {
+    return request<{ ok: true; provider: string; model: string; title: string; metaDescription: string; slug: string; keyword: string; intent: string; content: string; quality: ArticleQuality; status: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/articles/generate`,
+      { method: 'POST', body: JSON.stringify({ keyword }) },
+    );
+  },
+  saveArticleDraft(projectId: string, draft: { id?: string; keyword: string; title: string; metaDescription: string; slug: string; content: string }) {
+    return request<{ ok: true; draft: ArticleDraft }>(`/api/v1/projects/${encodeURIComponent(projectId)}/articles`, {
+      method: 'POST',
+      body: JSON.stringify(draft),
+    });
+  },
+  deleteArticleDraft(projectId: string, draftId: string) {
+    return request<{ ok: true; deletedId: string }>(`/api/v1/projects/${encodeURIComponent(projectId)}/articles/${encodeURIComponent(draftId)}`, {
+      method: 'DELETE',
+    });
+  },
+};

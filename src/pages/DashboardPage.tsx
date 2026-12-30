@@ -7,6 +7,10 @@ import { DashboardSettings } from '../components/DashboardSettings';
 import { ModulePreviewPanel } from '../components/ModulePreviewPanel';
 import { SitemapAnalyzerPanel } from '../components/SitemapAnalyzerPanel';
 import { IndexCheckerPanel } from '../components/IndexCheckerPanel';
+import { ImageIntelPanel } from '../components/ImageIntelPanel';
+import { KeywordResearchPanel } from '../components/KeywordResearchPanel';
+import { OrganicTrafficPanel } from '../components/OrganicTrafficPanel';
+import { ArticleGeneratorPanel } from '../components/ArticleGeneratorPanel';
 import {
   api,
   ApiError,
@@ -211,7 +215,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
                 ))}
               </select>
             )}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onNavigateHome}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={onNavigateHome}>
               Landing Page
             </button>
           </div>
@@ -255,7 +259,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
               onOpenProjects={() => navigateTab('projects')}
             />
           )}
-          {activeTab !== 'overview' && activeTab !== 'projects' && activeTab !== 'settings' && activeTab !== 'index-checker' && activeTab !== 'sitemap-analyzer' && (
+          {activeTab === 'image-index' && (
+            <ImageIntelPanel
+              activeProject={activeProject}
+              onOpenProjects={() => navigateTab('projects')}
+              onOpenSettings={() => navigateTab('settings')}
+            />
+          )}
+          {(activeTab === 'keyword-research' || activeTab === 'keyword-clustering') && (
+            <KeywordResearchPanel
+              activeProject={activeProject}
+              initialMode={activeTab === 'keyword-clustering' ? 'cluster' : 'research'}
+              onOpenProjects={() => navigateTab('projects')}
+              onOpenSettings={() => navigateTab('settings')}
+            />
+          )}
+          {activeTab === 'organic-traffic' && (
+            <OrganicTrafficPanel
+              activeProject={activeProject}
+              onOpenProjects={() => navigateTab('projects')}
+              onOpenSettings={() => navigateTab('settings')}
+            />
+          )}
+          {activeTab === 'article-generator' && (
+            <ArticleGeneratorPanel
+              activeProject={activeProject}
+              onOpenProjects={() => navigateTab('projects')}
+            />
+          )}
+          {!['overview', 'projects', 'settings', 'index-checker', 'sitemap-analyzer', 'image-index', 'keyword-research', 'keyword-clustering', 'organic-traffic', 'article-generator'].includes(activeTab) && (
             <ModulePreviewPanel
               moduleKey={activeTab}
               onOpenSettings={() => navigateTab('settings')}

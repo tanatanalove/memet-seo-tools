@@ -28,6 +28,17 @@ import {
 import { handleDashboardOverview } from './dashboard.js';
 import { handleAnalyzeSitemap, handleGetLatestSitemap } from './sitemap.js';
 import { handleIndexCheck, handleIndexHistory } from './index-checker.js';
+import { handleImageAudit, handleImageOverview } from './image-intel.js';
+import { handleKeywordCluster, handleKeywordGscMining, handleKeywordResearch, handleKeywordStatus } from './keywords.js';
+import { handleTrafficIntelligence } from './traffic.js';
+import {
+  handleArticleBrief,
+  handleArticleGenerate,
+  handleArticleStatus,
+  handleDeleteArticleDraft,
+  handleListArticles,
+  handleSaveArticleDraft,
+} from './articles.js';
 
 export async function routeRequest(request, env) {
   const url = new URL(request.url);
@@ -79,6 +90,49 @@ export async function routeRequest(request, env) {
 
   const indexHistoryMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/index-history$/);
   if (method === 'GET' && indexHistoryMatch) return handleIndexHistory(request, env, indexHistoryMatch[1]);
+
+  // Phase 3.4 — Google Image Index Intelligence
+  const imgOverviewMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/images\/overview$/);
+  if (method === 'GET' && imgOverviewMatch) return handleImageOverview(request, env, imgOverviewMatch[1]);
+
+  const imgAuditMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/images\/audit$/);
+  if (method === 'POST' && imgAuditMatch) return handleImageAudit(request, env, imgAuditMatch[1]);
+
+  // Phase 3.5 — Advanced Keyword Research
+  const kwStatusMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/keywords\/status$/);
+  if (method === 'GET' && kwStatusMatch) return handleKeywordStatus(request, env, kwStatusMatch[1]);
+
+  const kwResearchMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/keywords\/research$/);
+  if (method === 'POST' && kwResearchMatch) return handleKeywordResearch(request, env, kwResearchMatch[1]);
+
+  const kwMineMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/keywords\/gsc-mining$/);
+  if (method === 'GET' && kwMineMatch) return handleKeywordGscMining(request, env, kwMineMatch[1]);
+
+  const kwClusterMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/keywords\/cluster$/);
+  if (method === 'POST' && kwClusterMatch) return handleKeywordCluster(request, env, kwClusterMatch[1]);
+
+  // Phase 3.6 — Organic Traffic Intelligence
+  const trafficMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/traffic\/intelligence$/);
+  if (method === 'GET' && trafficMatch) return handleTrafficIntelligence(request, env, trafficMatch[1]);
+
+  // Phase 3.7 — SEO Article Generator
+  const artStatusMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/articles\/status$/);
+  if (method === 'GET' && artStatusMatch) return handleArticleStatus(request, env, artStatusMatch[1]);
+
+  const artBriefMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/articles\/brief$/);
+  if (method === 'POST' && artBriefMatch) return handleArticleBrief(request, env, artBriefMatch[1]);
+
+  const artGenMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/articles\/generate$/);
+  if (method === 'POST' && artGenMatch) return handleArticleGenerate(request, env, artGenMatch[1]);
+
+  const artItemMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/articles\/([A-Za-z0-9_-]{6,48})$/);
+  if (method === 'DELETE' && artItemMatch) return handleDeleteArticleDraft(request, env, artItemMatch[1], artItemMatch[2]);
+
+  const artListMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/articles$/);
+  if (artListMatch) {
+    if (method === 'GET') return handleListArticles(request, env, artListMatch[1]);
+    if (method === 'POST') return handleSaveArticleDraft(request, env, artListMatch[1]);
+  }
 
   const selectMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/select$/);
   if (method === 'POST' && selectMatch) return handleSelectActiveProject(request, env, selectMatch[1]);

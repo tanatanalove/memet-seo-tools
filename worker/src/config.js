@@ -53,3 +53,23 @@ export const SECURITY_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate',
   'Pragma': 'no-cache',
 };
+
+// Phase 3.4 — Google Image Index Intelligence
+export const IMAGE_AUDIT_MAX_SAMPLE_URLS = 10;
+export const IMAGE_AUDIT_HTML_MAX_BYTES = 512 * 1024; // 512 KB
+export const IMAGE_AUDIT_RATE_LIMIT_PER_HOUR = 12;
+export const IMAGE_AUDIT_LATEST_TTL = 60 * 60 * 24 * 7; // 7 days
+
+// Phase 3.5 — Advanced Keyword Research
+export const KEYWORD_CACHE_TTL = 60 * 60 * 24 * 7; // 7 days
+export const KEYWORD_RATE_LIMIT_PER_HOUR = 20;
+export const KEYWORD_DAILY_BUDGET_CAP = 50; // cost guard per user/day
+export const KEYWORD_MAX_CLUSTER_INPUT = 100;
+
+// Phase 3.6 — Organic Traffic Intelligence
+export const TRAFFIC_CACHE_TTL = 60 * 60 * 6; // 6 hours
+
+// Phase 3.7 — SEO Article Generator
+export const ARTICLE_RATE_LIMIT_PER_HOUR = 10;
+export const ARTICLE_DAILY_BUDGET_CAP = 20; // LLM cost guard per user/day
+export const ARTICLE_MAX_DRAFTS_PER_PROJECT = 30;
