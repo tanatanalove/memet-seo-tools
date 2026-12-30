@@ -1,0 +1,161 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { hashPassword } from '../src/crypto.js';
+import { handleLogin } from '../src/auth.js';
+import { handleCreateProject } from '../src/projects.js';
+import {
+  autoFixSeoDraft,
+  buildEditorialImagePrompt,
+  fitMetaDescription,
+  fitTitle,
+  handleAutopilotDiscover,
+  handleAutopilotImageProxy,
+  handleAutopilotPollJob,
+  handleAutopilotStartImage,
+  handleAutopilotStartText,
+  parseStructuredArticle,
+} from '../src/autopilot.js';
+
+function createMemoryKV() {
+  const store = new Map();
+  return {
+    async get(k, type) {
+      const e = store.get(k);
+      if (!e) return null;
+      return type === 'json' ? JSON.parse(e.value) : e.value;
+    },
+    async put(k, v) { store.set(k, { value: String(v) }); },
+    async delete(k) { store.delete(k); },
+  };
+}
+
+function makeEnv(overrides = {}) {
+  return {
+    MEMET_SEO_KV: createMemoryKV(),
+    APP_ENV: 'production',
+    ADMIN_USERNAME: 'awik',
+    ALLOWED_ORIGINS: 'https://seo.memet.web.id',
+    OPENAI_API_KEY: 'sk-test-only',
+    OPENAI_BASE_URL: 'https://ai.falahw.my.id/v1',
+    OPENAI_MODEL: 'colab-qwen2.5-coder-14b',
+    ...overrides,
+  };
+}
+
+function makeReq(pathStr, { method = 'GET', body, cookie, csrf } = {}) {
+  const headers = { Origin: 'https://seo.memet.web.id' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (cookie) headers.Cookie = cookie;
+  if (csrf) headers['X-CSRF-Token'] = csrf;
+  return new Request(`https://seo.memet.web.id${pathStr}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+test('Phase 5 Autopilot: title/meta auto-fit, structured parsing, auto-fix SEO score boost, Google Suggest discovery, async jobs, and image proxy SSRF block', async () => {
+  const t = fitTitle('Cara memilih jasa pembuatan website profesional terbaik untuk bisnis modern dan perusahaan di seluruh Indonesia', 'jasa website');
+  assert.ok(t.length >= 45 && t.length <= 65, `Title len=${t.length}`);
+
+  const m = fitMetaDescription('pendek sekali', 'jasa website');
+  assert.ok(m.length >= 120 && m.length <= 160, `Meta len=${m.length}`);
+
+  const parsed = parseStructuredArticle(`
+===TITLE===
+Panduan Memilih Jasa Website Profesional untuk Bisnis
+===SLUG===
+panduan-jasa-website-profesional
+===META===
+Pelajari panduan praktis memilih jasa website profesional untuk bisnis Anda: kriteria portofolio, transparansi biaya, SEO teknis, dan checklist lengkap.
+===COVER_ALT===
+Diskusi tim web design profesional di kantor modern
+===IMAGE_PROMPT===
+Indonesian web design studio meeting room laptop
+===CONTENT===
+# Panduan Memilih Jasa Website Profesional
+
+## Kriteria Utama
+Evaluasi portofolio dan kecepatan mobile.
+
+## Kesimpulan
+Gunakan checklist sebelum tanda tangan.
+  `, 'jasa website');
+  assert.equal(parsed.slug, 'panduan-jasa-website-profesional');
+
+  const fixed = autoFixSeoDraft({
+    keyword: 'jasa website sekolah',
+    title: 'Web Sekolah',
+    metaDescription: 'Info web sekolah.',
+    slug: 'Web Sekolah!',
+    content: 'Isi artikel singkat tanpa heading atau link.',
+    coverAlt: '',
+  }, 'memet.web.id');
+  assert.ok(fixed.title.length >= 45 && fixed.title.length <= 65);
+  assert.ok(fixed.metaDescription.length >= 120 && fixed.metaDescription.length <= 160);
+  assert.match(fixed.content, /jasa-website-sekolah/);
+  assert.equal(fixed.quality.h1Count, 1);
+  assert.ok(fixed.quality.h2Count >= 2);
+  assert.ok(fixed.quality.linkCount >= 1);
+
+  const env = makeEnv();
+  const now = new Date().toISOString();
+  await env.MEMET_SEO_KV.put('user:awik', JSON.stringify({
+    id: 'usr_awik', username: 'awik', role: 'owner', password: await hashPassword('StrongOwnerPassword!2026'), tokenVersion: 1, createdAt: now, updatedAt: now,
+  }));
+  const loginRes = await handleLogin(makeReq('/api/v1/auth/login', { method: 'POST', body: { username: 'awik', password: 'StrongOwnerPassword!2026' } }), env);
+  const cookie = (loginRes.headers.get('Set-Cookie') || '').split(';')[0];
+  const csrf = (await loginRes.json()).csrfToken;
+  const prj = (await (await handleCreateProject(makeReq('/api/v1/projects', {
+    method: 'POST', cookie, csrf, body: { name: 'Memet Digital', domain: 'memet.web.id' },
+  }), env)).json()).project;
+
+  // Discover via mocked Google Suggest ID
+  const disc = await (await handleAutopilotDiscover(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/discover`, { method: 'POST', cookie, csrf, body: { seed: 'jasa website' } }),
+    env,
+    prj.id,
+    async () => new Response(JSON.stringify(['jasa website', ['biaya jasa pembuatan website perusahaan', 'jasa website sekolah ppdb']]), { status: 200 }),
+  )).json();
+  assert.equal(disc.keywords.length, 2);
+  assert.ok(disc.recommended.opportunityScore >= 70);
+
+  // Async start text + image + poll
+  const tStart = await (await handleAutopilotStartText(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/start-text`, { method: 'POST', cookie, csrf, body: { keyword: 'jasa website sekolah ppdb', textModel: 'colab-qwen2.5-coder-14b' } }),
+    env,
+    prj.id,
+    async () => new Response(JSON.stringify({ ok: true, job_id: 'job_txt_1', stage: 'Queued' }), { status: 200 }),
+  )).json();
+  assert.equal(tStart.jobId, 'job_txt_1');
+
+  const iStart = await (await handleAutopilotStartImage(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/start-image`, { method: 'POST', cookie, csrf, body: { imagePrompt: 'Modern school office', keyword: 'jasa website sekolah', imageModel: 'colab-flux-sdxl' } }),
+    env,
+    prj.id,
+    async () => new Response(JSON.stringify({ ok: true, job_id: 'job_img_1', stage: 'Queued' }), { status: 200 }),
+  )).json();
+  assert.equal(iStart.jobId, 'job_img_1');
+
+  const iPoll = await (await handleAutopilotPollJob(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/poll/job_img_1?kind=image`, { cookie }),
+    env,
+    prj.id,
+    'job_img_1',
+    async () => new Response(JSON.stringify({ status: 'completed', progress: 100, result_url: '/api/media/abc123.jpg' }), { status: 200 }),
+  )).json();
+  assert.match(iPoll.imageProxyUrl, /image-proxy\?path=%2Fapi%2Fmedia%2Fabc123\.jpg/);
+
+  // Image prompt builder must NOT duplicate style suffix when called twice
+  const p1 = buildEditorialImagePrompt('Indonesian developer at desk with laptop and whiteboard', 'jasa website');
+  const p2 = buildEditorialImagePrompt(p1, 'jasa website');
+  assert.equal((p2.match(/16:9 widescreen modern editorial photography/gi) || []).length, 1);
+
+  // Image proxy rejects SSRF path traversal / external URLs
+  const badProxy = await handleAutopilotImageProxy(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/image-proxy?path=https://evil.example.com/x.jpg`, { cookie }),
+    env,
+    prj.id,
+  );
+  assert.equal(badProxy.status, 400);
+});

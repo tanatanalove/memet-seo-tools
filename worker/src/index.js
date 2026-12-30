@@ -39,6 +39,15 @@ import {
   handleListArticles,
   handleSaveArticleDraft,
 } from './articles.js';
+import {
+  handleAutoFixSeo,
+  handleAutopilotDiscover,
+  handleAutopilotImageProxy,
+  handleAutopilotPollJob,
+  handleAutopilotStartImage,
+  handleAutopilotStartText,
+  handleAutopilotStatus,
+} from './autopilot.js';
 
 export async function routeRequest(request, env) {
   const url = new URL(request.url);
@@ -133,6 +142,28 @@ export async function routeRequest(request, env) {
     if (method === 'GET') return handleListArticles(request, env, artListMatch[1]);
     if (method === 'POST') return handleSaveArticleDraft(request, env, artListMatch[1]);
   }
+
+  // Phase 5 — Autonomous SEO Autopilot (Google Suggest ID + CET AI Qwen 14B + FLUX/Z-Image + Auto-Fix)
+  const autoFixMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/articles\/autofix$/);
+  if (method === 'POST' && autoFixMatch) return handleAutoFixSeo(request, env, autoFixMatch[1]);
+
+  const apStatusMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/status$/);
+  if (method === 'GET' && apStatusMatch) return handleAutopilotStatus(request, env, apStatusMatch[1]);
+
+  const apDiscoverMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/discover$/);
+  if (method === 'POST' && apDiscoverMatch) return handleAutopilotDiscover(request, env, apDiscoverMatch[1]);
+
+  const apTextMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/start-text$/);
+  if (method === 'POST' && apTextMatch) return handleAutopilotStartText(request, env, apTextMatch[1]);
+
+  const apImgMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/start-image$/);
+  if (method === 'POST' && apImgMatch) return handleAutopilotStartImage(request, env, apImgMatch[1]);
+
+  const apPollMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/poll\/([A-Za-z0-9_-]{4,80})$/);
+  if (method === 'GET' && apPollMatch) return handleAutopilotPollJob(request, env, apPollMatch[1], apPollMatch[2]);
+
+  const apProxyMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/image-proxy$/);
+  if (method === 'GET' && apProxyMatch) return handleAutopilotImageProxy(request, env, apProxyMatch[1]);
 
   const selectMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/select$/);
   if (method === 'POST' && selectMatch) return handleSelectActiveProject(request, env, selectMatch[1]);

@@ -548,3 +548,90 @@ export const phase3Api = {
     });
   },
 };
+
+// ---- Phase 5 Autopilot API ----
+export interface AutopilotKeyword {
+  keyword: string;
+  seed: string;
+  intent: string;
+  wordCount: number;
+  isLongTail: boolean;
+  opportunityScore: number;
+  source: string;
+  volumeNote: string;
+}
+
+export interface AutopilotStatus {
+  ok: true;
+  configured: boolean;
+  gpuOnline: boolean;
+  gpuInfo: { gpu: string; activeModel: string; busy: boolean; vramUsedGb: number; vramTotalGb: number } | null;
+  textModels: Record<string, { label: string }>;
+  imageModels: Record<string, { label: string; steps: number }>;
+  indexingHonestyNote?: string;
+}
+
+export const autopilotApi = {
+  status(projectId: string) {
+    return request<AutopilotStatus>(`/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/status`);
+  },
+  discover(projectId: string, seed = '') {
+    return request<{ ok: true; source: string; seedsChecked: string[]; keywords: AutopilotKeyword[]; recommended: AutopilotKeyword | null; note: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/discover`,
+      { method: 'POST', body: JSON.stringify(seed ? { seed } : {}) },
+    );
+  },
+  startText(projectId: string, keyword: string, textModel: string) {
+    return request<{ ok: true; jobId: string; model: string; modelLabel: string; keyword: string; stage: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/start-text`,
+      { method: 'POST', body: JSON.stringify({ keyword, textModel }) },
+    );
+  },
+  startImage(projectId: string, imagePrompt: string, keyword: string, imageModel: string) {
+    return request<{ ok: true; jobId: string; model: string; modelLabel: string; usedPrompt: string; stage: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/start-image`,
+      { method: 'POST', body: JSON.stringify({ imagePrompt, keyword, imageModel }) },
+    );
+  },
+  poll(projectId: string, jobId: string, kind: 'text' | 'image', keyword = '') {
+    const qs = new URLSearchParams({ kind, keyword }).toString();
+    return request<{
+      ok: true;
+      status: string;
+      progress: number;
+      stage: string;
+      error?: string | null;
+      imageProxyUrl?: string;
+      article?: {
+        keyword: string;
+        title: string;
+        metaDescription: string;
+        slug: string;
+        content: string;
+        coverAlt: string;
+        coverCaption: string;
+        imagePrompt: string;
+        quality: ArticleQuality;
+      };
+    }>(`/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/poll/${encodeURIComponent(jobId)}?${qs}`);
+  },
+  autoFix(projectId: string, draft: { keyword: string; title: string; metaDescription: string; slug: string; content: string; coverAlt?: string }) {
+    return request<{
+      ok: true;
+      beforeScore: number;
+      fixed: {
+        keyword: string;
+        title: string;
+        metaDescription: string;
+        slug: string;
+        content: string;
+        coverAlt: string;
+        internalLinkAdded: { url: string; anchor: string } | null;
+        quality: ArticleQuality;
+      };
+    }>(`/api/v1/projects/${encodeURIComponent(projectId)}/articles/autofix`, {
+      method: 'POST',
+      body: JSON.stringify(draft),
+    });
+  },
+};

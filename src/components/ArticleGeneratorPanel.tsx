@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Icon } from './Icons';
 import {
   ApiError,
+  autopilotApi,
   phase3Api,
-  type ArticleBrief,
   type ArticleDraft,
-  type ArticleStatusResponse,
+  type ArticleQuality,
+  type AutopilotKeyword,
+  type AutopilotStatus,
   type WebsiteProject,
 } from '../lib/api';
 
@@ -14,24 +16,37 @@ interface ArticleGeneratorPanelProps {
   onOpenProjects: () => void;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ activeProject, onOpenProjects }) => {
-  const [status, setStatus] = useState<ArticleStatusResponse | null>(null);
+  const [apStatus, setApStatus] = useState<AutopilotStatus | null>(null);
   const [drafts, setDrafts] = useState<ArticleDraft[]>([]);
+  const [discovered, setDiscovered] = useState<AutopilotKeyword[]>([]);
   const [keyword, setKeyword] = useState('');
-  const [brief, setBrief] = useState<ArticleBrief | null>(null);
+  const [textModel, setTextModel] = useState('colab-qwen2.5-coder-14b');
+  const [imageModel, setImageModel] = useState('colab-flux-sdxl');
+
   const [title, setTitle] = useState('');
   const [metaDesc, setMetaDesc] = useState('');
   const [slug, setSlug] = useState('');
+  const [coverAlt, setCoverAlt] = useState('');
+  const [imagePrompt, setImagePrompt] = useState('');
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
   const [content, setContent] = useState('');
+  const [quality, setQuality] = useState<ArticleQuality | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
+  const [progressStage, setProgressStage] = useState<string | null>(null);
+  const [progressPct, setProgressPct] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
 
   const load = async (projectId: string) => {
     try {
-      const [s, l] = await Promise.all([phase3Api.articleStatus(projectId), phase3Api.listArticles(projectId)]);
-      setStatus(s);
+      const [s, l] = await Promise.all([autopilotApi.status(projectId), phase3Api.listArticles(projectId)]);
+      setApStatus(s);
       setDrafts(l.drafts || []);
     } catch {
       // handled per action
@@ -39,42 +54,173 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
   };
 
   useEffect(() => {
-    setBrief(null);
+    setApStatus(null);
     setDrafts([]);
-    setStatus(null);
+    setDiscovered([]);
+    setCoverPreviewUrl('');
+    setQuality(null);
     if (!activeProject) return;
     load(activeProject.id);
   }, [activeProject?.id]);
 
-  const handleBrief = async () => {
-    if (!activeProject || keyword.trim().length < 2) return;
+  const copyText = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedLabel(label);
+      setTimeout(() => setCopiedLabel(null), 1800);
+    } catch {
+      setError(`Gagal menyalin ${label}.`);
+    }
+  };
+
+  const handleDiscover = async () => {
+    if (!activeProject) return;
     setBusy(true); setError(null); setNotice(null);
     try {
-      const res = await phase3Api.articleBrief(activeProject.id, keyword.trim());
-      setBrief(res.brief);
-      setTitle(res.brief.seoMetadata.titleTemplate);
-      setMetaDesc(res.brief.seoMetadata.metaDescriptionTemplate);
-      setSlug(res.brief.seoMetadata.suggestedSlug);
-      setNotice('Content brief, outline semantik, dan metadata SEO berhasil disusun.');
+      const res = await autopilotApi.discover(activeProject.id, keyword.trim());
+      setDiscovered(res.keywords || []);
+      if (res.recommended) {
+        setKeyword(res.recommended.keyword);
+        setNotice(`Ditemukan ${res.keywords.length} keyword nyata dari Google Suggest ID! Keyword terbaik otomatis dipilih: "${res.recommended.keyword}".`);
+      } else {
+        setNotice('Belum ada keyword baru ditemukan dari Google Suggest. Coba kata dasar lain.');
+      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal membuat content brief.');
+      setError(err instanceof ApiError ? err.message : 'Gagal mencari keyword otomatis.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleGenerate = async () => {
-    if (!activeProject || keyword.trim().length < 2) return;
+  const pollUntilDone = async (projectId: string, jobId: string, kind: 'text' | 'image', kw: string, basePct: number, spanPct: number) => {
+    const startedAt = Date.now();
+    // Up to 120 * 3s = 6 min to survive cold model swaps on Google Colab L4
+    for (let i = 0; i < 120; i++) {
+      const res = await autopilotApi.poll(projectId, jobId, kind, kw);
+      if (res.status === 'failed' || res.status === 'cancelled') {
+        throw new Error(res.error || res.stage || `Job ${kind} gagal di GPU L4.`);
+      }
+      const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+      setProgressPct(Math.min(99, basePct + Math.round(((res.progress || 20) / 100) * spanPct)));
+      setProgressStage(`${res.stage || `Memproses ${kind} di GPU L4...`} (${elapsedSec}d)`);
+      if (res.status === 'completed') return res;
+      await sleep(3000);
+    }
+    throw new Error(`Timeout menunggu hasil ${kind} dari GPU Colab L4 (>6 menit). Coba ulangi atau pilih model lebih ringan (Dolphin 3.0 8B).`);
+  };
+
+  const handleFullAutopilot = async () => {
+    if (!activeProject) return;
+    setBusy(true); setError(null); setNotice(null);
+    setProgressPct(5);
+    try {
+      let targetKw = keyword.trim();
+      // Step 1: If no keyword typed, auto-discover the best untapped keyword from Google Suggest ID
+      if (targetKw.length < 3) {
+        setProgressStage('1/4 Riset keyword terbaik via Google Suggest ID...');
+        const disc = await autopilotApi.discover(activeProject.id);
+        setDiscovered(disc.keywords || []);
+        targetKw = disc.recommended?.keyword || 'cara memilih jasa pembuatan website';
+        setKeyword(targetKw);
+      }
+
+      // Step 2: Generate full structured SEO article via CET AI Qwen 2.5 14B (async job)
+      setProgressPct(12);
+      setProgressStage(`2/4 Menulis artikel lengkap (${textModel}) untuk "${targetKw}"...`);
+      const textJob = await autopilotApi.startText(activeProject.id, targetKw, textModel);
+      const textDone = await pollUntilDone(activeProject.id, textJob.jobId, 'text', targetKw, 15, 40);
+      if (!textDone.article) throw new Error('Artikel kosong dari GPU L4.');
+
+      const a = textDone.article;
+      setTitle(a.title);
+      setMetaDesc(a.metaDescription);
+      setSlug(a.slug);
+      setCoverAlt(a.coverAlt);
+      setImagePrompt(a.imagePrompt);
+      setContent(a.content);
+      setQuality(a.quality);
+
+      // Step 3: Generate editorial featured image via CET AI FLUX.2 / Z-Image-Turbo
+      let imgUrl = '';
+      setProgressPct(58);
+      setProgressStage(`3/4 Merender gambar utama (${imageModel})...`);
+      try {
+        const imgJob = await autopilotApi.startImage(activeProject.id, a.imagePrompt, targetKw, imageModel);
+        const imgDone = await pollUntilDone(activeProject.id, imgJob.jobId, 'image', targetKw, 60, 32);
+        if (imgDone.imageProxyUrl) {
+          imgUrl = imgDone.imageProxyUrl;
+          setCoverPreviewUrl(imgUrl);
+        }
+      } catch (imgErr) {
+        setNotice(`Artikel selesai, namun gambar gagal dirender (${imgErr instanceof Error ? imgErr.message : 'error'}). Anda dapat mencoba render gambar terpisah.`);
+      }
+
+      // Step 4: Save draft automatically for human review
+      setProgressPct(95);
+      setProgressStage('4/4 Menyimpan draft & mengevaluasi skor SEO...');
+      const saved = await phase3Api.saveArticleDraft(activeProject.id, {
+        keyword: targetKw,
+        title: a.title,
+        metaDescription: a.metaDescription,
+        slug: a.slug,
+        content: a.content,
+      });
+      setEditingId(saved.draft.id);
+      setQuality(saved.draft.quality);
+      setProgressPct(100);
+      setProgressStage('Selesai!');
+      setNotice(`Paket SEO selesai! "${a.title}" — Skor: ${saved.draft.quality.score}/100 (${saved.draft.quality.passedCount}/${saved.draft.quality.totalChecks} cek)${imgUrl ? ' + Featured Image siap!' : ''}. Tinjau lalu salin/terbitkan ke panel.memet.web.id.`);
+      await load(activeProject.id);
+    } catch (err) {
+      setProgressStage(null);
+      setProgressPct(0);
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Autopilot gagal.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRenderImageOnly = async () => {
+    if (!activeProject || !imagePrompt.trim()) return;
+    setBusy(true); setError(null); setNotice(null);
+    setProgressPct(10);
+    setProgressStage(`Merender gambar (${imageModel})...`);
+    try {
+      const imgJob = await autopilotApi.startImage(activeProject.id, imagePrompt.trim(), keyword.trim() || title.trim(), imageModel);
+      const imgDone = await pollUntilDone(activeProject.id, imgJob.jobId, 'image', keyword.trim() || title.trim(), 15, 80);
+      if (imgDone.imageProxyUrl) {
+        setCoverPreviewUrl(imgDone.imageProxyUrl);
+        setProgressPct(100);
+        setProgressStage('Gambar selesai dirender!');
+        setNotice(`Featured image berhasil dirender ulang via ${imageModel}.`);
+      } else {
+        throw new Error('URL preview gambar kosong dari GPU L4.');
+      }
+    } catch (err) {
+      setProgressStage(null);
+      setProgressPct(0);
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Gagal merender gambar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAutoFix = async () => {
+    if (!activeProject || !keyword.trim()) return;
     setBusy(true); setError(null); setNotice(null);
     try {
-      const res = await phase3Api.articleGenerate(activeProject.id, keyword.trim());
-      setTitle(res.title);
-      setMetaDesc(res.metaDescription);
-      setSlug(res.slug);
-      setContent(res.content);
-      setNotice(`Draft AI dihasilkan via ${res.provider} (${res.model}). Wajib ditinjau manusia sebelum publikasi.`);
+      const res = await autopilotApi.autoFix(activeProject.id, {
+        keyword: keyword.trim(), title, metaDescription: metaDesc, slug, content, coverAlt,
+      });
+      setTitle(res.fixed.title);
+      setMetaDesc(res.fixed.metaDescription);
+      setSlug(res.fixed.slug);
+      setCoverAlt(res.fixed.coverAlt);
+      setContent(res.fixed.content);
+      setQuality(res.fixed.quality);
+      setNotice(`Auto-Fix SEO selesai! Skor: ${res.beforeScore} -> ${res.fixed.quality.score}/100${res.fixed.internalLinkAdded ? ` (internal link ke ${res.fixed.internalLinkAdded.url} ditambahkan)` : ''}.`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Gagal menghasilkan artikel AI.');
+      setError(err instanceof ApiError ? err.message : 'Gagal menjalankan Auto-Fix SEO.');
     } finally {
       setBusy(false);
     }
@@ -94,7 +240,8 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
         content,
       });
       setEditingId(res.draft.id);
-      setNotice(`Draft disimpan (Skor kualitas editorial: ${res.draft.quality.score}/100 · Status: ${res.draft.status}).`);
+      setQuality(res.draft.quality);
+      setNotice(`Draft disimpan (Skor: ${res.draft.quality.score}/100 · ${res.draft.quality.passedCount}/${res.draft.quality.totalChecks} cek).`);
       await load(activeProject.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menyimpan draft.');
@@ -119,7 +266,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       <section className="dash-card">
         <div className="dash-empty-inner">
           <Icon name="file-text" size={26} />
-          <p>Pilih proyek website terlebih dahulu untuk menggunakan SEO Article Generator.</p>
+          <p>Pilih proyek website terlebih dahulu untuk menjalankan SEO Autopilot.</p>
           <button type="button" className="btn btn-primary btn-sm" onClick={onOpenProjects}>Buka Website Projects</button>
         </div>
       </section>
@@ -131,72 +278,110 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       <section className="dash-card">
         <div className="dash-card-head">
           <div>
-            <h3>SEO Article Generator — <span className="mono">{activeProject.domain}</span></h3>
-            <p>Content brief, outline semantik, checklist kualitas &amp; draft wajib ditinjau manusia.</p>
+            <h3>SEO Autopilot — <span className="mono">{activeProject.domain}</span></h3>
+            <p>1 layar end-to-end: Riset keyword Google Suggest ID → Tulis artikel Qwen 14B → Gambar FLUX/Z-Image → Auto-Fix SEO → Siap Publish.</p>
           </div>
-          <span className={`src-badge ${status?.llm.configured ? 'src-live' : 'src-off'}`}>
-            LLM: {status?.llm.configured ? status.llm.provider.toUpperCase() : 'PROVIDER_NOT_CONFIGURED'}
+          <span className={`src-badge ${apStatus?.gpuOnline ? 'src-live' : 'src-off'}`}>
+            {apStatus?.gpuOnline ? `GPU L4 ONLINE` : apStatus?.configured ? 'GPU OFFLINE' : 'CHECKING'}
           </span>
         </div>
 
-        {status && !status.llm.configured && (
-          <div className="alert-box alert-warning">
-            <Icon name="lock" size={16} />
-            <span>
-              API key LLM backend (<code>GEMINI_API_KEY</code> atau <code>OPENAI_API_KEY</code>) belum dikonfigurasi. Fitur <strong>Buat Content Brief &amp; Outline</strong> serta <strong>Editor Draft + Quality Check</strong> tetap berfungsi penuh tanpa AI palsu.
-            </span>
+        <div className="dash-two-col">
+          <div className="field">
+            <label htmlFor="ap-text-model">Model Penulis (ai.falahw.my.id)</label>
+            <select id="ap-text-model" className="dash-select" style={{ maxWidth: '100%' }} value={textModel} onChange={(e) => setTextModel(e.target.value)}>
+              <option value="colab-qwen2.5-coder-14b">GPU L4 · Qwen 2.5 14B (Terbaik)</option>
+              <option value="colab-dolphin-3-8b">GPU L4 · Dolphin 3.0 8B (Cepat)</option>
+              <option value="colab-qwen2.5-coder-7b">GPU L4 · Qwen 2.5 7B (Ringan)</option>
+              <option value="auto">GPU L4 · Auto Router</option>
+            </select>
           </div>
-        )}
-
-        {error && <div className="alert-box alert-error" role="alert"><Icon name="x" size={16} /><span>{error}</span></div>}
-        {notice && <div className="alert-box alert-success" role="status"><Icon name="check" size={16} /><span>{notice}</span></div>}
+          <div className="field">
+            <label htmlFor="ap-img-model">Model Gambar Utama (1024×576)</label>
+            <select id="ap-img-model" className="dash-select" style={{ maxWidth: '100%' }} value={imageModel} onChange={(e) => setImageModel(e.target.value)}>
+              <option value="colab-flux-sdxl">GPU L4 · FLUX.2-klein-4B (Cepat)</option>
+              <option value="colab-z-image-turbo">GPU L4 · Z-Image-Turbo 6B (HD)</option>
+            </select>
+          </div>
+        </div>
 
         <div className="tool-action-bar">
           <div className="field tool-url-field">
-            <label htmlFor="art-keyword">Target Keyword</label>
+            <label htmlFor="art-keyword">Target Keyword (kosongkan agar AI mencari sendiri dari Google Suggest ID)</label>
             <input
               id="art-keyword"
               name="keyword"
               type="text"
-              placeholder="contoh: cara memilih jasa pembuatan website"
+              placeholder="kosongkan untuk riset otomatis atau ketik kata kunci"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
             />
           </div>
           <div className="dash-inline-actions">
-            <button type="button" className="btn btn-outline" disabled={busy || keyword.trim().length < 2} onClick={handleBrief}>
-              Buat Brief &amp; Outline
+            <button type="button" className="btn btn-outline" disabled={busy} onClick={handleDiscover}>
+              1. Cari Keyword Terbaik
             </button>
-            <button type="button" className="btn btn-primary" disabled={busy || keyword.trim().length < 2 || !status?.llm.configured} onClick={handleGenerate}>
-              Generate Draft (LLM)
+            <button type="button" className="btn btn-primary" disabled={busy || !apStatus?.gpuOnline} onClick={handleFullAutopilot}>
+              {busy ? 'Sedang Bekerja...' : '2. Buat Artikel + Gambar Otomatis'}
             </button>
           </div>
         </div>
+
+        {progressStage && (
+          <div className="quota-strip">
+            <span><strong>{progressPct}%</strong> · {progressStage}</span>
+          </div>
+        )}
+
+        {discovered.length > 0 && (
+          <div className="setup-box">
+            <h4>Peluang Keyword Nyata (Google Suggest ID — klik untuk pilih)</h4>
+            <div className="dash-inline-actions">
+              {discovered.slice(0, 8).map((k) => (
+                <button
+                  key={k.keyword}
+                  type="button"
+                  className={`btn btn-sm ${keyword === k.keyword ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setKeyword(k.keyword)}
+                >
+                  {k.keyword} ({k.opportunityScore})
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {error && <div className="alert-box alert-error" role="alert"><Icon name="x" size={16} /><span>{error}</span></div>}
+        {notice && <div className="alert-box alert-success" role="status"><Icon name="check" size={16} /><span>{notice}</span></div>}
       </section>
 
-      {brief && (
+      {(coverPreviewUrl || imagePrompt) && (
         <section className="dash-card">
           <div className="dash-card-head">
-            <div>
-              <h3>Content Brief — {brief.keyword}</h3>
-              <p>{brief.recommendedAngle}</p>
-            </div>
-            <span className="src-badge src-demo">INTENT: {brief.intent}</span>
+            <div><h3>Featured Image (1024×576)</h3><p>Alt SEO: {coverAlt || '—'}</p></div>
+            <span className={`src-badge ${coverPreviewUrl ? 'src-live' : 'src-off'}`}>
+              {coverPreviewUrl ? 'LIVE GPU L4' : 'PROMPT READY'}
+            </span>
           </div>
-          <div className="dash-two-col">
-            <div className="setup-box">
-              <h4>Outline Semantik</h4>
-              <ul>
-                {brief.outline.map((o) => <li key={`${o.level}-${o.heading}`}><strong>{o.level}</strong> — {o.heading}</li>)}
-              </ul>
+          {coverPreviewUrl && (
+            <img src={coverPreviewUrl} alt={coverAlt || title} style={{ width: '100%', maxWidth: 680, borderRadius: 12, border: '1px solid var(--border)', marginBottom: 12 }} />
+          )}
+          <div className="tool-action-bar">
+            <div className="field tool-url-field">
+              <label htmlFor="art-img-prompt">Prompt Gambar (edit lalu render ulang bila perlu)</label>
+              <input
+                id="art-img-prompt"
+                name="imagePrompt"
+                type="text"
+                value={imagePrompt}
+                onChange={(e) => setImagePrompt(e.target.value)}
+                placeholder="Prompt bahasa Inggris untuk FLUX.2 / Z-Image-Turbo"
+              />
             </div>
-            <div className="setup-box">
-              <h4>Saran Internal Link &amp; Kebijakan</h4>
-              <p className="muted-sm">{brief.internalLinkNote}</p>
-              {brief.internalLinkSuggestions.length > 0 && (
-                <ul>{brief.internalLinkSuggestions.map((l) => <li key={l.url} className="mono">{l.url}</li>)}</ul>
-              )}
-              <p className="muted-sm">Status SERP Research: <code>{brief.serpResearchStatus}</code> · Policy: <code>{brief.reviewPolicy}</code></p>
+            <div className="dash-inline-actions">
+              <button type="button" className="btn btn-outline" disabled={busy || !apStatus?.gpuOnline || !imagePrompt.trim()} onClick={handleRenderImageOnly}>
+                {coverPreviewUrl ? 'Render Ulang Gambar' : 'Render Gambar'}
+              </button>
             </div>
           </div>
         </section>
@@ -204,13 +389,19 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
 
       <section className="dash-card">
         <div className="dash-card-head">
-          <div><h3>Editor Draft &amp; Evaluasi Kualitas</h3><p>Semua artikel tersimpan sebagai draft (menunggu review manusia).</p></div>
-          <span className="src-badge src-off">HUMAN REVIEW REQUIRED</span>
+          <div>
+            <h3>Editor Draft &amp; Auto-Fix SEO</h3>
+            <p>Review singkat sebelum diterbitkan ke <code>panel.memet.web.id</code>.</p>
+          </div>
+          <span className={`src-badge ${quality && quality.score >= 85 ? 'src-live' : 'src-off'}`}>
+            {quality ? `SKOR ${quality.score}/100` : 'HUMAN REVIEW'}
+          </span>
         </div>
+
         <form className="auth-form" onSubmit={handleSave}>
           <div className="dash-two-col">
             <div className="field">
-              <label htmlFor="art-title">SEO Title (45–65 karakter)</label>
+              <label htmlFor="art-title">SEO Title (45–65 karakter · sekarang {title.length})</label>
               <input id="art-title" name="title" type="text" required value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div className="field">
@@ -218,27 +409,57 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
               <input id="art-slug" name="slug" type="text" value={slug} onChange={(e) => setSlug(e.target.value)} />
             </div>
           </div>
-          <div className="field">
-            <label htmlFor="art-meta">Meta Description (120–160 karakter)</label>
-            <input id="art-meta" name="metaDescription" type="text" value={metaDesc} onChange={(e) => setMetaDesc(e.target.value)} />
+          <div className="dash-two-col">
+            <div className="field">
+              <label htmlFor="art-meta">Meta Description (120–160 karakter · sekarang {metaDesc.length})</label>
+              <input id="art-meta" name="metaDescription" type="text" value={metaDesc} onChange={(e) => setMetaDesc(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="art-alt">Alt Text Gambar Utama</label>
+              <input id="art-alt" name="coverAlt" type="text" value={coverAlt} onChange={(e) => setCoverAlt(e.target.value)} />
+            </div>
           </div>
           <div className="field">
             <label htmlFor="art-content">Konten Artikel (Markdown H1–H3)</label>
-            <textarea id="art-content" name="content" rows={6} value={content} onChange={(e) => setContent(e.target.value)} placeholder="# Judul Artikel&#10;&#10;## Pendahuluan&#10;Tulis konten bermanfaat..." />
+            <textarea id="art-content" name="content" rows={10} value={content} onChange={(e) => setContent(e.target.value)} placeholder="Klik 'Buat Artikel + Gambar Otomatis' di atas..." />
           </div>
           <div className="dash-inline-actions">
-            <button type="submit" className="btn btn-primary" disabled={busy || keyword.trim().length < 2 || title.trim().length < 5}>
-              Simpan Draft &amp; Cek Kualitas
+            <button type="button" className="btn btn-outline" disabled={busy || !keyword.trim()} onClick={handleAutoFix}>
+              Perbaiki SEO Otomatis
             </button>
+            <button type="submit" className="btn btn-primary" disabled={busy || keyword.trim().length < 2 || title.trim().length < 5}>
+              Simpan Draft &amp; Cek Skor
+            </button>
+            <button type="button" className="btn btn-outline" disabled={!content} onClick={() => copyText('Artikel', content)}>
+              {copiedLabel === 'Artikel' ? 'Tersalin!' : 'Copy Markdown'}
+            </button>
+            <a className="btn btn-outline" href="https://panel.memet.web.id/" target="_blank" rel="noreferrer">
+              Buka Panel Publish
+            </a>
           </div>
         </form>
+
+        {quality && (
+          <div className="setup-box" style={{ marginTop: 14 }}>
+            <h4>Checklist Kualitas SEO ({quality.passedCount}/{quality.totalChecks} lulus)</h4>
+            <ul>
+              {quality.checks.map((c) => (
+                <li key={c.id}>{c.pass ? '✅' : '⚠️'} {c.label} — <strong>{c.value}</strong></li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <p className="muted-sm">
+          Catatan jujur pengindeksan: Google membatasi Indexing API hanya untuk JobPosting/BroadcastEvent. Artikel blog diindeks alami lewat <code>sitemap-articles.xml</code> + tautan internal + kualitas konten, dan status indeksnya dipantau di menu <strong>Google Index Checker</strong>.
+        </p>
       </section>
 
       <section className="dash-card">
         <div className="dash-card-head">
-          <div><h3>Draft Tersimpan ({drafts.length})</h3><p>Isolasi penuh per proyek.</p></div>
+          <div><h3>Draft Tersimpan ({drafts.length})</h3><p>Tersimpan aman &amp; terisolasi per proyek.</p></div>
         </div>
-        {drafts.length === 0 ? <p className="muted-sm">Belum ada draft artikel untuk proyek ini.</p> : (
+        {drafts.length === 0 ? <p className="muted-sm">Belum ada draft artikel.</p> : (
           <div className="gsc-props-list">
             {drafts.map((d) => (
               <div key={d.id} className="gsc-prop-row">
@@ -248,7 +469,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
                 </div>
                 <div className="dash-inline-actions">
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => {
-                    setEditingId(d.id); setKeyword(d.keyword); setTitle(d.title); setMetaDesc(d.metaDescription); setSlug(d.slug); setContent(d.content);
+                    setEditingId(d.id); setKeyword(d.keyword); setTitle(d.title); setMetaDesc(d.metaDescription); setSlug(d.slug); setContent(d.content); setQuality(d.quality);
                   }}>Edit</button>
                   <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(d.id)}>Hapus</button>
                 </div>

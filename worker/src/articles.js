@@ -208,7 +208,7 @@ async function callConfiguredLlm(env, prompt, fetchImpl = fetch) {
         { role: 'user', content: prompt },
       ],
       temperature: 0.5,
-      max_tokens: 1600,
+      max_tokens: 2800,
     }),
   });
   if (!resp.ok) return { ok: false, code: 'LLM_API_ERROR', status: resp.status };

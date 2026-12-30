@@ -23,7 +23,7 @@
     "ALLOWED_ORIGINS": "https://seo.memet.web.id",
     "GOOGLE_REDIRECT_URI": "https://seo.memet.web.id/api/v1/google/oauth/callback",
     "OPENAI_BASE_URL": "https://ai.falahw.my.id/v1",
-    "OPENAI_MODEL": "colab-dolphin-3-8b"
+    "OPENAI_MODEL": "colab-qwen2.5-coder-14b"
   },
   "observability": {
     "enabled": true,
