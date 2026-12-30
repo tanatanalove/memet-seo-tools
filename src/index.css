@@ -1182,7 +1182,69 @@ img, svg { max-width: 100%; }
 .dash-table th, .dash-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 .dash-table th { background: rgba(2, 6, 23, 0.55); color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
 .dash-table tr:last-child td { border-bottom: 0; }
-.dash-table td.mono { min-width: 220px; word-break: break-word; overflow-wrap: anywhere; max-width: 340px; }
+.dash-table td.mono { min-width: 240px; word-break: normal; overflow-wrap: break-word; max-width: 380px; }
+.dash-card-head .dash-inline-actions { flex-shrink: 0; align-items: center; }
+
+/* ---- Clean Google Index Checker Cards (zero narrow URL wrapping) ---- */
+.inspect-card-list { display: grid; gap: 12px; }
+.inspect-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: rgba(2, 6, 23, 0.45);
+  display: grid;
+  gap: 12px;
+}
+.inspect-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.inspect-card-url-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.inspect-url {
+  color: var(--white);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.inspect-url:hover { color: var(--accent-bright); text-decoration: underline; }
+.inspect-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.inspect-meta-grid > div { display: grid; gap: 3px; min-width: 0; }
+.inspect-meta-grid small {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.inspect-meta-grid strong {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .inspect-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .inspect-meta-grid { grid-template-columns: 1fr; }
+}
 .compact-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 0.84rem; color: var(--text); }
 .dash-card-head > div { min-width: 0; flex: 1; }
 

@@ -22,6 +22,14 @@ function verdictClass(verdict: string) {
   return 'src-off';
 }
 
+function formatRobotsState(state?: string | null) {
+  const s = String(state || '').toUpperCase();
+  if (s === 'ALLOWED') return 'Diizinkan (ALLOWED)';
+  if (s === 'DISALLOWED') return 'Diblokir (DISALLOWED)';
+  if (!s || s === 'ROBOTS_TXT_STATE_UNSPECIFIED') return 'Belum ditentukan';
+  return state || '—';
+}
+
 export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
   activeProject,
   onOpenSettings,
@@ -263,50 +271,57 @@ export const IndexCheckerPanel: React.FC<IndexCheckerPanelProps> = ({
             <p>Belum ada hasil inspeksi URL untuk proyek ini.</p>
           </div>
         ) : (
-          <div className="table-scroll">
-            <table className="dash-table">
-              <thead>
-                <tr>
-                  <th>URL</th>
-                  <th>Status</th>
-                  <th>Coverage State</th>
-                  <th>Robots</th>
-                  <th>Google Canonical</th>
-                  <th>Last Crawl</th>
-                  <th>Diagnosa</th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayItems.map((item) => (
-                  <tr key={`${item.url}-${item.checkedAt}`}>
-                    <td className="mono">{item.url}</td>
-                    <td>
-                      <span className={`src-badge ${verdictClass(item.verdict)}`}>
-                        {item.verdict}{item.cached ? ' · CACHE' : ''}
-                      </span>
-                    </td>
-                    <td>{item.coverageState || '—'}</td>
-                    <td>{item.robotsTxtState || '—'}</td>
-                    <td className="mono">{item.googleCanonical || '—'}</td>
-                    <td>{item.lastCrawlTime ? new Date(item.lastCrawlTime).toLocaleString('id-ID') : '—'}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${item.verdict === 'PASS' ? 'btn-outline' : 'btn-primary'}`}
-                        disabled={Boolean(diagnosingUrl)}
-                        onClick={() => handleDiagnoseOne(item)}
-                      >
-                        {diagnosingUrl === item.url
-                          ? 'Meneliti...'
-                          : item.verdict === 'PASS'
-                            ? 'Audit Teknis'
-                            : 'Teliti Kesalahan'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="inspect-card-list">
+            {displayItems.map((item) => (
+              <article key={`${item.url}-${item.checkedAt}`} className="inspect-card">
+                <div className="inspect-card-head">
+                  <div className="inspect-card-url-wrap">
+                    <span className={`src-badge ${verdictClass(item.verdict)}`}>
+                      {item.verdict}{item.cached ? ' · CACHE' : ''}
+                    </span>
+                    <a
+                      className="inspect-url mono"
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={item.url}
+                    >
+                      {item.url}
+                    </a>
+                  </div>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${item.verdict === 'PASS' ? 'btn-outline' : 'btn-primary'}`}
+                    disabled={Boolean(diagnosingUrl)}
+                    onClick={() => handleDiagnoseOne(item)}
+                  >
+                    {diagnosingUrl === item.url
+                      ? 'Meneliti...'
+                      : item.verdict === 'PASS'
+                        ? 'Audit Teknis'
+                        : 'Teliti Kesalahan'}
+                  </button>
+                </div>
+                <div className="inspect-meta-grid">
+                  <div>
+                    <small>Coverage State</small>
+                    <strong>{item.coverageState || '—'}</strong>
+                  </div>
+                  <div>
+                    <small>Robots.txt</small>
+                    <strong>{formatRobotsState(item.robotsTxtState)}</strong>
+                  </div>
+                  <div>
+                    <small>Google Canonical</small>
+                    <strong className="mono">{item.googleCanonical || '—'}</strong>
+                  </div>
+                  <div>
+                    <small>Last Crawl</small>
+                    <strong>{item.lastCrawlTime ? new Date(item.lastCrawlTime).toLocaleString('id-ID') : '—'}</strong>
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>
