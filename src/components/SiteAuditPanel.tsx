@@ -15,7 +15,14 @@ interface SiteAuditPanelProps {
   onOpenSettings: () => void;
 }
 
-type FilterKey = 'all' | 'indexed' | 'article' | 'service' | 'demo' | 'core' | 'issues' | 'not_indexed';
+type FilterKey = 'all' | 'indexed' | 'unchecked' | 'article' | 'service' | 'demo' | 'core' | 'issues' | 'not_indexed';
+
+function isOnlyUncrawledIssue(u: SiteAuditUrlItem): boolean {
+  return (
+    u.issues.length > 0 &&
+    u.issues.every((iss) => /tidak dikenali oleh google|belum dikenal|belum di-?crawl/i.test(iss.text))
+  );
+}
 
 function scoreTone(score: number) {
   if (score >= 85) return 'good';
@@ -127,6 +134,7 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
     const q = search.trim().toLowerCase();
     return audit.urls.filter((u) => {
       if (filter === 'indexed' && !u.isIndexed) return false;
+      if (filter === 'unchecked' && Boolean(u.gscVerdict)) return false;
       if (filter === 'article' && u.type !== 'article') return false;
       if (filter === 'service' && u.type !== 'service') return false;
       if (filter === 'demo' && u.type !== 'demo') return false;
@@ -140,6 +148,9 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
       return true;
     });
   }, [audit, filter, search]);
+
+  const uncheckedUrlsCount = audit ? audit.urls.filter((u) => !u.gscVerdict).length : 0;
+  const nextBatchCount = Math.min(10, uncheckedUrlsCount);
 
   if (!activeProject) {
     return (
@@ -165,8 +176,18 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
             <button type="button" className="btn btn-outline btn-sm" disabled={scanning || batchChecking} onClick={() => runScan(activeProject.id)}>
               {scanning ? 'Memindai...' : 'Pindai Ulang Semua URL'}
             </button>
-            <button type="button" className="btn btn-primary btn-sm" disabled={scanning || batchChecking || !audit} onClick={handleBatchCheck10}>
-              {batchChecking ? 'Cek 10 URL...' : 'Cek Indeks Batch (10 URL)'}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={scanning || batchChecking || !audit || uncheckedUrlsCount === 0}
+              onClick={handleBatchCheck10}
+              title={uncheckedUrlsCount > 0 ? `Cek ${nextBatchCount} URL berikutnya dari ${uncheckedUrlsCount} URL yang belum diperiksa di Google URL Inspection API` : 'Seluruh URL sudah pernah dicek'}
+            >
+              {batchChecking
+                ? `Cek ${nextBatchCount} URL...`
+                : uncheckedUrlsCount > 0
+                  ? `Cek Indeks Batch (${nextBatchCount} / ${uncheckedUrlsCount} belum dicek)`
+                  : 'Semua URL Sudah Dicek'}
             </button>
           </div>
         </div>
@@ -176,6 +197,14 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
             {audit.sourcesUsed.map((s) => (
               <span key={s.id} className={`src-badge ${s.ok ? 'src-live' : 'src-off'}`}>{s.label}</span>
             ))}
+            <button
+              type="button"
+              className="src-badge src-warn-btn"
+              onClick={() => setFilter('unchecked')}
+              title="Klik untuk memfilter URL yang belum dicek ke Google URL Inspection API"
+            >
+              {uncheckedUrlsCount} URL belum dicek
+            </button>
             <span className="muted-sm">Update: {new Date(audit.scannedAt).toLocaleString('id-ID')}</span>
           </div>
         )}
@@ -264,6 +293,7 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
                 {[
                   { id: 'all', label: `Semua (${audit.counts.total})` },
                   { id: 'indexed', label: `Sudah Terindeks (${audit.counts.indexedPass})` },
+                  { id: 'unchecked', label: `Belum Dicek (${uncheckedUrlsCount})` },
                   { id: 'article', label: `Artikel (${audit.counts.article})` },
                   { id: 'service', label: `Jasa (${audit.counts.service})` },
                   { id: 'demo', label: `Demo (${audit.counts.demo})` },
@@ -330,6 +360,10 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
                           {u.lockedByIndex || u.isIndexed ? (
                             <span className="src-badge src-live" title="Aturan SEO: halaman yang sudah terindeks Google dikunci & tidak diubah otomatis.">
                               DIKUNCI · TERINDEKS
+                            </span>
+                          ) : isOnlyUncrawledIssue(u) ? (
+                            <span className="src-badge src-off" title="SEO & metadata sudah rapi. Tinggal menunggu Googlebot meng-crawl atau klik Buka GSC → Minta pengindeksan.">
+                              Menunggu Crawl Google
                             </span>
                           ) : u.issues.length > 0 && u.type === 'article' ? (
                             <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAutopilot}>

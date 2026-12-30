@@ -48,6 +48,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
     return SIDEBAR_ITEMS.some((i) => i.id === seg) ? seg : 'overview';
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('memet_seo_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<DashboardOverviewResponse | null>(null);
   const [projects, setProjects] = useState<WebsiteProject[]>([]);
@@ -105,6 +112,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  const toggleSidebar = useCallback(() => {
+    if (window.innerWidth <= 900) {
+      setDrawerOpen((v) => !v);
+    } else {
+      setSidebarCollapsed((prev) => {
+        const next = !prev;
+        try { window.localStorage.setItem('memet_seo_sidebar_collapsed', next ? '1' : '0'); } catch { /* ignore */ }
+        return next;
+      });
+    }
+  }, []);
+
   const handleLogout = async () => {
     await api.logout().catch(() => undefined);
     onRequireLogin('Anda telah berhasil keluar dari sesi.');
@@ -127,17 +146,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
   if (!user) return null;
 
   return (
-    <div className="dash-shell">
+    <div className={`dash-shell${sidebarCollapsed ? ' is-collapsed' : ''}`} data-ui-rev="7.2">
       <div
         className={`dash-backdrop${drawerOpen ? ' is-open' : ''}`}
         onClick={() => setDrawerOpen(false)}
         aria-hidden="true"
       />
 
-      <aside className={`dash-sidebar${drawerOpen ? ' is-open' : ''}`} aria-label="Menu Dashboard">
+      <aside className={`dash-sidebar${drawerOpen ? ' is-open' : ''}${sidebarCollapsed ? ' is-collapsed' : ''}`} aria-label="Menu Dashboard">
         <div className="dash-sidebar-head">
-          <button type="button" className="brand-btn" onClick={onNavigateHome}>
-            <BrandLogo />
+          <button type="button" className="brand-btn" onClick={onNavigateHome} title="MEMET SEO TOOLS">
+            <BrandLogo compact={sidebarCollapsed} />
           </button>
           <button
             type="button"
@@ -156,24 +175,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
               type="button"
               className={`dash-nav-item${activeTab === item.id ? ' is-active' : ''}`}
               aria-current={activeTab === item.id ? 'page' : undefined}
+              title={item.label}
+              aria-label={item.label}
               onClick={() => navigateTab(item.id)}
             >
               <Icon name={item.icon} size={17} />
-              <span>{item.label}</span>
+              <span className="dash-nav-label">{item.label}</span>
             </button>
           ))}
         </nav>
 
         <div className="dash-sidebar-foot">
-          <div className="dash-user-pill">
+          <div className="dash-user-pill" title={`${user.username} (${user.role})`}>
             <span className="dash-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span>
-            <div>
+            <div className="dash-user-meta">
               <strong className="mono">{user.username}</strong>
               <small>{user.role}</small>
             </div>
           </div>
-          <button type="button" className="btn btn-outline btn-full btn-sm" onClick={handleLogout}>
-            Keluar
+          <button
+            type="button"
+            className="btn btn-outline btn-full btn-sm dash-logout-btn"
+            onClick={handleLogout}
+            title="Keluar"
+            aria-label="Keluar dari sesi"
+          >
+            {sidebarCollapsed ? <Icon name="log-out" size={16} /> : 'Keluar'}
           </button>
         </div>
       </aside>
@@ -183,13 +210,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onRequireLogin, on
           <div className="dash-topbar-left">
             <button
               type="button"
-              className="menu-toggle"
-              aria-label="Buka menu dashboard"
-              onClick={() => setDrawerOpen(true)}
+              className="sidebar-toggle-btn"
+              aria-label={sidebarCollapsed ? 'Perluas menu sidebar' : 'Ciutkan menu sidebar'}
+              title={sidebarCollapsed ? 'Tampilkan label menu' : 'Sembunyikan menu jadi ikon'}
+              onClick={toggleSidebar}
             >
               <Icon name="menu" size={20} />
             </button>
-            <div>
+            <div className="dash-topbar-title">
               <h1>{activeItem.label}</h1>
               <p>
                 {activeProject ? (
