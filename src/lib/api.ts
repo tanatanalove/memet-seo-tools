@@ -371,6 +371,9 @@ export interface SiteAuditUrlItem {
   ctr: number | null;
   position: number | null;
   seoScore: number;
+  gscSeen?: boolean;
+  isIndexed?: boolean;
+  lockedByIndex?: boolean;
   issues: SiteAuditIssue[];
 }
 
@@ -386,6 +389,8 @@ export interface SiteAuditReport {
     service: number;
     demo: number;
     indexedPass: number;
+    indexedVerifiedPass?: number;
+    indexedByImpressions?: number;
     notIndexed: number;
     unchecked: number;
     withIssues: number;

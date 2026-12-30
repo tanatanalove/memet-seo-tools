@@ -87,9 +87,19 @@ export function scoreDiscoveredUrl(entry) {
     score += 15;
   }
 
-  // Google Index status (25 pts)
-  if (entry.gscVerdict === 'PASS') score += 25;
-  else if (entry.gscVerdict === 'NEUTRAL') {
+  // Protect ALREADY-INDEXED pages: NEVER recommend modifying/auto-fixing them even if minor metadata hints exist!
+  const gscSeen = (entry.impressions || 0) > 0 || (entry.clicks || 0) > 0;
+  const isIndexed = entry.gscVerdict === 'PASS' || gscSeen;
+  if (isIndexed) {
+    return {
+      seoScore: Math.max(90, Math.min(max, Math.round(score + 25))),
+      gscSeen,
+      isIndexed: true,
+      lockedByIndex: true,
+      issues: [], // Strictly locked — never fix already-indexed URLs!
+    };
+  }
+  if (entry.gscVerdict === 'NEUTRAL') {
     score += 8;
     issues.push({ severity: 'medium', text: entry.gscCoverage || 'Belum masuk indeks Google.' });
   } else if (entry.gscVerdict === 'FAIL') {
@@ -98,7 +108,7 @@ export function scoreDiscoveredUrl(entry) {
     score += 12; // Not inspected yet — neutral
   }
 
-  return { seoScore: Math.min(max, Math.round(score)), issues };
+  return { seoScore: Math.min(max, Math.round(score)), gscSeen: false, isIndexed: false, lockedByIndex: false, issues };
 }
 
 function buildUrlMap(urls, articlesMap, demosMap, inspectMap, gscPageMap, domain) {
@@ -308,6 +318,8 @@ export async function handleSiteAuditScan(request, env, projectId, fetchImpl = f
     titleCounts.set(t, (titleCounts.get(t) || 0) + 1);
   }
   for (const u of urls) {
+    // Strictly skip duplicate-title warnings on already-indexed locked pages
+    if (u.lockedByIndex) continue;
     if (u.title && (titleCounts.get(u.title.toLowerCase().trim()) || 0) > 1) {
       u.issues.push({ severity: 'medium', text: 'Judul duplikat dengan halaman lain.' });
       u.seoScore = Math.max(0, u.seoScore - 10);
@@ -321,9 +333,11 @@ export async function handleSiteAuditScan(request, env, projectId, fetchImpl = f
     article: urls.filter((u) => u.type === 'article').length,
     service: urls.filter((u) => u.type === 'service').length,
     demo: urls.filter((u) => u.type === 'demo').length,
-    indexedPass: urls.filter((u) => u.gscVerdict === 'PASS').length,
-    notIndexed: urls.filter((u) => u.gscVerdict === 'NEUTRAL' || u.gscVerdict === 'FAIL').length,
-    unchecked: urls.filter((u) => !u.gscVerdict).length,
+    indexedPass: urls.filter((u) => u.isIndexed).length,
+    indexedVerifiedPass: urls.filter((u) => u.gscVerdict === 'PASS').length,
+    indexedByImpressions: urls.filter((u) => u.gscVerdict !== 'PASS' && u.gscSeen).length,
+    notIndexed: urls.filter((u) => !u.isIndexed && (u.gscVerdict === 'NEUTRAL' || u.gscVerdict === 'FAIL')).length,
+    unchecked: urls.filter((u) => !u.isIndexed && !u.gscVerdict).length,
     withIssues: urls.filter((u) => u.issues.length > 0).length,
     totalIssues: urls.reduce((s, u) => s + u.issues.length, 0),
   };

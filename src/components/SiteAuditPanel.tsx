@@ -15,7 +15,7 @@ interface SiteAuditPanelProps {
   onOpenSettings: () => void;
 }
 
-type FilterKey = 'all' | 'article' | 'service' | 'demo' | 'core' | 'issues' | 'not_indexed';
+type FilterKey = 'all' | 'indexed' | 'article' | 'service' | 'demo' | 'core' | 'issues' | 'not_indexed';
 
 function scoreTone(score: number) {
   if (score >= 85) return 'good';
@@ -126,12 +126,13 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
     if (!audit) return [];
     const q = search.trim().toLowerCase();
     return audit.urls.filter((u) => {
+      if (filter === 'indexed' && !u.isIndexed) return false;
       if (filter === 'article' && u.type !== 'article') return false;
       if (filter === 'service' && u.type !== 'service') return false;
       if (filter === 'demo' && u.type !== 'demo') return false;
       if (filter === 'core' && u.type !== 'core') return false;
       if (filter === 'issues' && u.issues.length === 0) return false;
-      if (filter === 'not_indexed' && u.gscVerdict === 'PASS') return false;
+      if (filter === 'not_indexed' && u.isIndexed) return false;
       if (q) {
         const hay = `${u.url} ${u.title || ''} ${u.category || ''} ${u.summary || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -215,10 +216,10 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
               <strong className="dash-kpi-value">{audit.avgSeoScore}<span style={{ fontSize: '0.95rem', color: 'var(--muted)' }}>/100</span></strong>
               <div className="audit-meter"><span className={`audit-meter-fill tone-${scoreTone(audit.avgSeoScore)}`} style={{ width: `${audit.avgSeoScore}%` }} /></div>
             </div>
-            <div className="dash-kpi">
-              <div className="dash-kpi-top"><span className="dash-kpi-label">Indeks Google (Tercek)</span><span className="dash-kpi-icon"><Icon name="search-check" size={16} /></span></div>
-              <strong className="dash-kpi-value">{audit.counts.indexedPass} <span style={{ fontSize: '0.95rem', color: 'var(--muted)' }}>PASS</span></strong>
-              <small className="dash-kpi-sub">{audit.counts.notIndexed} Belum terindeks · {audit.counts.unchecked} Belum dicek</small>
+            <div className="dash-kpi" style={{ cursor: 'pointer' }} onClick={() => setFilter('indexed')} title="Klik untuk melihat seluruh halaman yang sudah terindeks Google">
+              <div className="dash-kpi-top"><span className="dash-kpi-label">Sudah Terindeks Google</span><span className="dash-kpi-icon"><Icon name="search-check" size={16} /></span></div>
+              <strong className="dash-kpi-value">{audit.counts.indexedPass} <span style={{ fontSize: '0.95rem', color: 'var(--accent-bright)' }}>URL</span></strong>
+              <small className="dash-kpi-sub">{audit.counts.indexedVerifiedPass ?? 0} PASS · {audit.counts.indexedByImpressions ?? 0} Impresi GSC · {audit.counts.unchecked} Belum dicek</small>
             </div>
             <div className="dash-kpi">
               <div className="dash-kpi-top"><span className="dash-kpi-label">Temuan / Masalah</span><span className="dash-kpi-icon"><Icon name="alert" size={16} /></span></div>
@@ -262,12 +263,13 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
               <div className="audit-pills" role="tablist" aria-label="Filter tipe URL">
                 {[
                   { id: 'all', label: `Semua (${audit.counts.total})` },
+                  { id: 'indexed', label: `Sudah Terindeks (${audit.counts.indexedPass})` },
                   { id: 'article', label: `Artikel (${audit.counts.article})` },
                   { id: 'service', label: `Jasa (${audit.counts.service})` },
                   { id: 'demo', label: `Demo (${audit.counts.demo})` },
                   { id: 'core', label: `Utama (${audit.counts.core})` },
                   { id: 'issues', label: `Ada Masalah (${audit.counts.withIssues})` },
-                  { id: 'not_indexed', label: `Belum PASS (${audit.counts.total - audit.counts.indexedPass})` },
+                  { id: 'not_indexed', label: `Belum Terindeks (${audit.counts.total - audit.counts.indexedPass})` },
                 ].map((p) => (
                   <button
                     key={p.id}
@@ -303,8 +305,8 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
                         <div className="inspect-card-url-wrap" style={{ flexWrap: 'wrap' }}>
                           <span className={`audit-score-pill tone-${tone}`}>{u.seoScore}/100</span>
                           <span className="src-badge src-demo">{typeLabel(u.type)}</span>
-                          <span className={`src-badge ${u.gscVerdict === 'PASS' ? 'src-live' : u.gscVerdict === 'FAIL' ? 'src-err' : 'src-off'}`}>
-                            {u.gscVerdict === 'PASS' ? 'TERINDEKS' : u.gscVerdict || 'BELUM DICEK'}
+                          <span className={`src-badge ${u.isIndexed ? 'src-live' : u.gscVerdict === 'FAIL' ? 'src-err' : 'src-off'}`}>
+                            {u.gscVerdict === 'PASS' ? 'TERINDEKS (PASS)' : u.gscSeen ? 'TERINDEKS (GSC)' : u.gscVerdict || 'BELUM DICEK'}
                           </span>
                           <a className="inspect-url mono" href={u.url} target="_blank" rel="noreferrer">{u.url}</a>
                         </div>
@@ -325,11 +327,15 @@ export const SiteAuditPanel: React.FC<SiteAuditPanelProps> = ({
                           >
                             Buka GSC
                           </a>
-                          {u.issues.length > 0 && u.type === 'article' && (
+                          {u.lockedByIndex || u.isIndexed ? (
+                            <span className="src-badge src-live" title="Aturan SEO: halaman yang sudah terindeks Google dikunci & tidak diubah otomatis.">
+                              DIKUNCI · TERINDEKS
+                            </span>
+                          ) : u.issues.length > 0 && u.type === 'article' ? (
                             <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAutopilot}>
                               Perbaiki AI
                             </button>
-                          )}
+                          ) : null}
                         </div>
                       </div>
 
