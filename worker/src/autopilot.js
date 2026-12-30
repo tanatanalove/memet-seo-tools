@@ -105,12 +105,121 @@ export function pickContextualServiceLink(keyword, domain) {
   return DEFAULT_LINK;
 }
 
+const AI_SLOP_PATTERNS = [
+  { regex: /\b(?:di|dalam)\s+era\s+digital(?:\s+(?:saat ini|yang serba cepat|modern|sekarang))?[,:\s]*/gi, label: 'Klise AI ("Di era digital...")' },
+  { regex: /\btak dapat dipungkiri(?:\s+bahwa)?[,:\s]*/gi, label: 'Klise AI ("Tak dapat dipungkiri...")' },
+  { regex: /\bdalam artikel ini(?:,)?\s+(?:kita|kami)\s+akan\s+membahas[^.]*\.\s*/gi, label: 'Klise AI ("Dalam artikel ini kita akan membahas...")' },
+  { regex: /\bsebagai kesimpulan[,:\s]*/gi, label: 'Klise AI ("Sebagai kesimpulan...")' },
+  { regex: /\btidak dapat dipungkiri(?:\s+lagi)?[,:\s]*/gi, label: 'Klise AI ("Tidak dapat dipungkiri...")' },
+];
+
+const ABSURD_PRICE_REGEX = /Rp\.?\s*(?:(?:[5-9]\d|\d{3,})\.\d{3}\.\d{3}|(?:[5-9]\d|\d{3,})\s*(?:juta|jt)|\d+(?:[.,]\d+)?\s*(?:miliar|milyar|M\b))/gi;
+
+export function diagnoseArticleDefects({ keyword = '', title = '', metaDescription = '', content = '', quality = null }, domain = '') {
+  const txt = String(content || '');
+  const q = quality || evaluateArticleQuality({ title, metaDescription, content: txt, keyword });
+  const defects = [];
+
+  if (q.wordCount < 600) {
+    defects.push({ id: 'word_count', severity: 'high', label: `Artikel terlalu pendek (${q.wordCount} kata, target minimal 650 kata).` });
+  }
+  if (q.keywordDensityPct > 3) {
+    defects.push({ id: 'keyword_stuffing', severity: 'high', label: `Kerapatan keyword terlalu tinggi (${q.keywordDensityPct}%, target <= 2.5%).` });
+  }
+  if (q.titleLen < 45 || q.titleLen > 65) {
+    if (title.length < 45 || title.length > 65) {
+      defects.push({ id: 'title_len', severity: 'medium', label: `Panjang SEO Title di luar 45–65 karakter (${title.length} karakter).` });
+    }
+  }
+  if (metaDescription.length < 120 || metaDescription.length > 160) {
+    defects.push({ id: 'meta_len', severity: 'medium', label: `Panjang Meta Description di luar 120–160 karakter (${metaDescription.length} karakter).` });
+  }
+  if (q.h1Count !== 1) {
+    defects.push({ id: 'h1_single', severity: 'medium', label: `Jumlah H1 tidak tepat (${q.h1Count} H1, harus 1).` });
+  }
+  if (q.h2Count < 2) {
+    defects.push({ id: 'h2_structure', severity: 'medium', label: `Subheading H2 kurang (${q.h2Count} H2, minimal 2).` });
+  }
+  if (q.linkCount < 1) {
+    defects.push({ id: 'internal_links', severity: 'medium', label: 'Belum ada tautan internal kontekstual.' });
+  }
+
+  for (const p of AI_SLOP_PATTERNS) {
+    if (p.regex.test(txt)) {
+      defects.push({ id: 'ai_slop', severity: 'medium', label: p.label });
+    }
+    p.regex.lastIndex = 0;
+  }
+
+  const isStandardWebTopic = /website|company profile|perusahaan|umkm|sekolah|ppdb|toko online|portal berita|landing page/i.test(`${keyword} ${title} ${domain}`);
+  const isEnterpriseExplicit = /enterprise|erp|banking|perbankan|custom app besar/i.test(`${keyword} ${title}`);
+  if (isStandardWebTopic && !isEnterpriseExplicit) {
+    const absurdMatches = txt.match(ABSURD_PRICE_REGEX);
+    if (absurdMatches && absurdMatches.length > 0) {
+      defects.push({
+        id: 'absurd_price',
+        severity: 'high',
+        label: `Estimasi harga tidak realistis terdeteksi (${absurdMatches.slice(0, 2).join(', ')}) untuk website standar Indonesia.`,
+      });
+    }
+  }
+
+  const needsAiRepair = defects.some((d) => d.severity === 'high' || d.id === 'ai_slop');
+  return { defects, needsAiRepair, quality: q };
+}
+
+export function repairTextDeterministically(content = '', keyword = '', domain = '') {
+  let out = String(content || '').trim();
+  const fixes = [];
+
+  for (const p of AI_SLOP_PATTERNS) {
+    const before = out;
+    out = out.replace(p.regex, (m, offset) => {
+      // If right at start of line, drop it cleanly
+      const lineStart = offset === 0 || out[offset - 1] === '\n';
+      if (lineStart) return '';
+      return '';
+    });
+    p.regex.lastIndex = 0;
+    if (out !== before) fixes.push(`Hapus ${p.label}`);
+  }
+
+  // Capitalize sentence starts left lowercase after dropping opener phrase
+  out = out.replace(/(^|\n)([a-z])/g, (_, pre, ch) => `${pre}${ch.toUpperCase()}`);
+
+  // Replace absurd hallucinated prices for standard web topics with realistic Indonesian ranges
+  const isStandardWebTopic = /website|company profile|perusahaan|umkm|sekolah|ppdb|toko online|portal berita|landing page/i.test(`${keyword} ${domain}`);
+  const isEnterpriseExplicit = /enterprise|erp|banking|perbankan/i.test(keyword);
+  if (isStandardWebTopic && !isEnterpriseExplicit && ABSURD_PRICE_REGEX.test(out)) {
+    ABSURD_PRICE_REGEX.lastIndex = 0;
+    out = out.replace(
+      /Rp\.?\s*(?:(?:[5-9]\d|\d{3,})\.\d{3}\.\d{3}|(?:[5-9]\d|\d{3,})\s*(?:juta|jt)|\d+(?:[.,]\d+)?\s*(?:miliar|milyar|M\b))(?:\s*[-–—]\s*Rp\.?\s*(?:(?:[5-9]\d|\d{3,})\.\d{3}\.\d{3}|(?:[5-9]\d|\d{3,})\s*(?:juta|jt)|\d+(?:[.,]\d+)?\s*(?:miliar|milyar|M\b)))?/gi,
+      'Rp 750.000 – Rp 5.000.000 (skala standar; custom enterprise menyesuaikan kebutuhan)',
+    );
+    fixes.push('Koreksi estimasi harga tak realistis ke rentang pasar Indonesia');
+  }
+  ABSURD_PRICE_REGEX.lastIndex = 0;
+
+  // Ensure list items end cleanly with punctuation
+  const beforePunct = out;
+  out = out.replace(/^(\s*(?:[-*]|\d+\.)\s+.*[^.!?:;,)\]`>])$/gm, '$1.');
+  if (out !== beforePunct) fixes.push('Rapikan tanda baca akhir daftar poin');
+
+  // Ensure inline markdown headings (e.g. "...biayanya. ## Faktor-Faktor") break cleanly onto their own line
+  out = out.replace(/([^\n#])\s+(#{1,3}\s+)/g, '$1\n\n$2');
+
+  // Remove accidental double blank lines
+  out = out.replace(/\n{3,}/g, '\n\n').trim();
+  return { content: out, fixes };
+}
+
 export function autoFixSeoDraft({ keyword, title, metaDescription, slug, content, coverAlt }, domain) {
   const cleanKw = sanitizeText(keyword, 100);
   const fixedTitle = fitTitle(title, cleanKw);
   const fixedMeta = fitMetaDescription(metaDescription, cleanKw);
   const fixedSlug = slugifySeo(slug || fixedTitle, 72);
-  let fixedContent = String(content || '').trim();
+  const detRepair = repairTextDeterministically(String(content || '').trim(), cleanKw, domain);
+  let fixedContent = detRepair.content;
   const fixedAlt = sanitizeText(coverAlt || `${fixedTitle} — ilustrasi editorial`, 160);
 
   // Ensure single H1 heading at top
@@ -144,6 +253,10 @@ export function autoFixSeoDraft({ keyword, title, metaDescription, slug, content
     content: fixedContent,
     keyword: cleanKw,
   });
+  const diagnosis = diagnoseArticleDefects(
+    { keyword: cleanKw, title: fixedTitle, metaDescription: fixedMeta, content: fixedContent, quality },
+    domain,
+  );
 
   return {
     keyword: cleanKw,
@@ -153,6 +266,9 @@ export function autoFixSeoDraft({ keyword, title, metaDescription, slug, content
     content: fixedContent,
     coverAlt: fixedAlt,
     internalLinkAdded: !hasLink ? targetLink : null,
+    deterministicFixes: detRepair.fixes,
+    defects: diagnosis.defects,
+    needsAiRepair: diagnosis.needsAiRepair,
     quality,
   };
 }
@@ -418,6 +534,95 @@ export async function handleAutopilotStartText(request, env, projectId, fetchImp
     modelLabel: ALLOWED_TEXT_MODELS[textModel].label,
     keyword,
     stage: data.stage || 'Mengantre di GPU Colab L4...',
+  });
+}
+
+export async function handleAutopilotStartRepair(request, env, projectId, fetchImpl = fetch) {
+  const auth = await authenticateRequest(request, env, { requireCsrf: true });
+  if (!auth.ok) return auth.response;
+
+  const project = await env.MEMET_SEO_KV.get(PROJECT_KEY(projectId), 'json');
+  if (!project || project.ownerId !== auth.user.id) {
+    return errorResponse('NOT_FOUND', 'Proyek tidak ditemukan.', 404);
+  }
+  if (!env?.OPENAI_API_KEY) {
+    return errorResponse('LLM_NOT_CONFIGURED', 'API key CET AI belum dikonfigurasi pada Worker.', 503);
+  }
+
+  const body = await readJsonBody(request, 65_536);
+  if (!body.ok) return errorResponse(body.code, body.message, body.status);
+
+  const keyword = sanitizeText(body.data.keyword || '', 100);
+  const content = String(body.data.content || '').trim();
+  const title = sanitizeText(body.data.title || keyword, 120);
+  const metaDescription = sanitizeText(body.data.metaDescription || '', 260);
+  const coverAlt = sanitizeText(body.data.coverAlt || '', 160);
+  const textModel = ALLOWED_TEXT_MODELS[body.data.textModel] ? body.data.textModel : 'colab-qwen2.5-coder-14b';
+  if (keyword.length < 2 || content.length < 20) {
+    return errorResponse('INVALID_INPUT', 'Keyword dan draft artikel wajib ada untuk perbaikan otomatis.', 400);
+  }
+
+  const diagnosis = diagnoseArticleDefects({ keyword, title, metaDescription, content }, project.domain);
+  const issueLines = diagnosis.defects.length > 0
+    ? diagnosis.defects.map((d, i) => `${i + 1}. ${d.label}`).join('\n')
+    : '1. Tingkatkan kedalaman, kejelasan contoh nyata, dan keterbacaan agar layak terbit (700-850 kata).';
+  const serviceLink = pickContextualServiceLink(keyword, project.domain);
+
+  const systemPrompt = [
+    'Anda adalah Pemimpin Redaksi & Editor SEO Senior Indonesia.',
+    'Tugas Anda: PERBAIKI TOTAL draft artikel yang belum kompeten di bawah ini sampai memenuhi standar terbit kelas tinggi.',
+    'ATURAN WAJIB:',
+    '1. Tulis 680–850 kata yang benar-benar substantif, praktis, dan konkret (tulis minimal 6 bagian `##`, masing-masing 100–140 kata — BUKAN ringkasan pendek!).',
+    '2. Jaga kerapatan keyword utama secara alami <= 2.2% (gunakan variasi kata/sinonim agar bebas keyword stuffing).',
+    '3. DILARANG memakai klise AI ("Di era digital", "Tak dapat dipungkiri", "Dalam artikel ini kita akan membahas", "Sebagai kesimpulan").',
+    '4. Jika membahas biaya website di Indonesia, wajib realistis (UMKM/landing page Rp 250rb–Rp 1jt, company profile standar Rp 750rb–Rp 5jt, portal berita Rp 750rb–Rp 3jt, cloud hosting mulai Rp 150rb/thn).',
+    '5. Wajib memiliki: 1 heading `#`, minimal 5 subheading `##` (termasuk Rincian/Kriteria, Checklist Praktis, FAQ 3 pertanyaan, dan Kesimpulan), serta tanda baca rapi.',
+    '6. Wajib sisipkan tepat 1 tautan internal alami sesuai konteks.',
+    'WAJIB gunakan pemisah persis:',
+    '===TITLE=== (45-65 karakter)',
+    '===SLUG=== (huruf kecil dipisah tanda hubung)',
+    '===META=== (120-158 karakter)',
+    '===COVER_ALT=== (deskripsi alt text gambar 8-14 kata)',
+    '===IMAGE_PROMPT=== (deskripsi foto editorial realistis bahasa Inggris tanpa teks/huruf)',
+    '===CONTENT=== (artikel Markdown lengkap hasil perbaikan 680-850 kata)',
+  ].join('\n');
+
+  const userPrompt = [
+    `Domain: ${project.domain}`,
+    `Keyword utama: "${keyword}"`,
+    `Tautan internal wajib: [${serviceLink.anchor}](${serviceLink.url})`,
+    `DAFTAR KESALAHAN YANG WAJIB DIPERBAIKI:\n${issueLines}`,
+    `Judul sebelumnya: ${title}`,
+    `Meta sebelumnya: ${metaDescription}`,
+    `Alt gambar sebelumnya: ${coverAlt}`,
+    `DRAFT LAMA (PERBAIKI & KEMBANGKAN MENJADI 680-850 KATA):\n${content.slice(0, 6000)}`,
+  ].join('\n\n');
+
+  const resp = await fetchImpl(`${cetRoot(env)}/api/chat/send`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      message: userPrompt,
+      mode: 'chat',
+      model: textModel,
+      system_prompt: systemPrompt,
+      history: [],
+    }),
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data?.ok || !data?.job_id) {
+    return errorResponse('CET_JOB_ERROR', data?.detail || data?.error || `Gagal kirim job perbaikan ke GPU L4 (HTTP ${resp.status}).`, 502);
+  }
+
+  return jsonResponse({
+    ok: true,
+    jobId: data.job_id,
+    model: textModel,
+    issuesTargeted: diagnosis.defects.map((d) => d.label),
+    stage: 'Menjalankan perbaikan kualitas otomatis di GPU L4...',
   });
 }
 

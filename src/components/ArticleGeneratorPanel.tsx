@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from './Icons';
+import { Meditor, markdownToMeditorHtml } from './Meditor';
 import {
   ApiError,
   autopilotApi,
   phase3Api,
+  type ArticleDefect,
   type ArticleDraft,
   type ArticleQuality,
   type AutopilotKeyword,
@@ -34,6 +36,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('');
   const [content, setContent] = useState('');
   const [quality, setQuality] = useState<ArticleQuality | null>(null);
+  const [defects, setDefects] = useState<ArticleDefect[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -59,6 +62,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
     setDiscovered([]);
     setCoverPreviewUrl('');
     setQuality(null);
+    setDefects([]);
     if (!activeProject) return;
     load(activeProject.id);
   }, [activeProject?.id]);
@@ -128,10 +132,48 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       setProgressPct(12);
       setProgressStage(`2/4 Menulis artikel lengkap (${textModel}) untuk "${targetKw}"...`);
       const textJob = await autopilotApi.startText(activeProject.id, targetKw, textModel);
-      const textDone = await pollUntilDone(activeProject.id, textJob.jobId, 'text', targetKw, 15, 40);
+      const textDone = await pollUntilDone(activeProject.id, textJob.jobId, 'text', targetKw, 12, 26);
       if (!textDone.article) throw new Error('Artikel kosong dari GPU L4.');
 
-      const a = textDone.article;
+      let a = textDone.article;
+      let repairNote = '';
+
+      // Step 2b: Autonomous AI Self-Repair if Pass 1 is incompetent (<600 words, stuffing, AI slop, or absurd price!)
+      if (a.needsAiRepair && apStatus?.gpuOnline) {
+        const beforeScore = a.quality.score;
+        const beforeWords = a.quality.wordCount;
+        const beforeDefects = a.defects?.length || 0;
+        setProgressPct(40);
+        setProgressStage(`2b/4 Kualitas Pass 1 belum cukup (${beforeScore}/100, ${beforeWords} kata) — AI sedang memperbaiki sendiri...`);
+        try {
+          const repairJob = await autopilotApi.startRepair(activeProject.id, {
+            keyword: targetKw,
+            title: a.title,
+            metaDescription: a.metaDescription,
+            content: a.content,
+            coverAlt: a.coverAlt,
+            textModel,
+          });
+          const repairDone = await pollUntilDone(activeProject.id, repairJob.jobId, 'text', targetKw, 42, 22);
+          if (repairDone.article) {
+            const b = repairDone.article;
+            const afterDefects = b.defects?.length || 0;
+            const isBetter =
+              b.quality.score > beforeScore ||
+              (b.quality.score === beforeScore && b.quality.wordCount > beforeWords) ||
+              afterDefects < beforeDefects;
+            if (isBetter) {
+              a = b;
+              repairNote = ` · Self-Repair AI: ${beforeScore}→${b.quality.score}/100 (${beforeWords}→${b.quality.wordCount} kata)`;
+            } else {
+              repairNote = ` · Self-Repair AI dicoba (versi awal dipertahankan: ${beforeScore}/100)`;
+            }
+          }
+        } catch {
+          repairNote = ' · Self-Repair AI dilewati sementara (Pass 1 + Auto-Fix dipertahankan)';
+        }
+      }
+
       setTitle(a.title);
       setMetaDesc(a.metaDescription);
       setSlug(a.slug);
@@ -139,14 +181,15 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       setImagePrompt(a.imagePrompt);
       setContent(a.content);
       setQuality(a.quality);
+      setDefects(a.defects || []);
 
       // Step 3: Generate editorial featured image via CET AI FLUX.2 / Z-Image-Turbo
       let imgUrl = '';
-      setProgressPct(58);
+      setProgressPct(66);
       setProgressStage(`3/4 Merender gambar utama (${imageModel})...`);
       try {
         const imgJob = await autopilotApi.startImage(activeProject.id, a.imagePrompt, targetKw, imageModel);
-        const imgDone = await pollUntilDone(activeProject.id, imgJob.jobId, 'image', targetKw, 60, 32);
+        const imgDone = await pollUntilDone(activeProject.id, imgJob.jobId, 'image', targetKw, 68, 25);
         if (imgDone.imageProxyUrl) {
           imgUrl = imgDone.imageProxyUrl;
           setCoverPreviewUrl(imgUrl);
@@ -169,7 +212,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       setQuality(saved.draft.quality);
       setProgressPct(100);
       setProgressStage('Selesai!');
-      setNotice(`Paket SEO selesai! "${a.title}" — Skor: ${saved.draft.quality.score}/100 (${saved.draft.quality.passedCount}/${saved.draft.quality.totalChecks} cek)${imgUrl ? ' + Featured Image siap!' : ''}. Tinjau lalu salin/terbitkan ke panel.memet.web.id.`);
+      setNotice(`Paket SEO selesai! "${a.title}" — Skor: ${saved.draft.quality.score}/100 (${saved.draft.quality.passedCount}/${saved.draft.quality.totalChecks} cek)${repairNote}${imgUrl ? ' + Featured Image siap!' : ''}. Tinjau di Meditor lalu kirim/salin ke panel.memet.web.id.`);
       await load(activeProject.id);
     } catch (err) {
       setProgressStage(null);
@@ -205,6 +248,45 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
     }
   };
 
+  const handleAiSelfRepair = async () => {
+    if (!activeProject || !keyword.trim() || content.trim().length < 20) return;
+    setBusy(true); setError(null); setNotice(null);
+    const beforeScore = quality?.score ?? 0;
+    const beforeWords = quality?.wordCount ?? 0;
+    setProgressPct(10);
+    setProgressStage('Menjalankan Self-Repair AI di GPU L4...');
+    try {
+      const repairJob = await autopilotApi.startRepair(activeProject.id, {
+        keyword: keyword.trim(),
+        title,
+        metaDescription: metaDesc,
+        content,
+        coverAlt,
+        textModel,
+      });
+      const repairDone = await pollUntilDone(activeProject.id, repairJob.jobId, 'text', keyword.trim(), 15, 78);
+      if (!repairDone.article) throw new Error('Respons perbaikan AI kosong.');
+      const b = repairDone.article;
+      setTitle(b.title);
+      setMetaDesc(b.metaDescription);
+      setSlug(b.slug);
+      setCoverAlt(b.coverAlt);
+      if (b.imagePrompt) setImagePrompt(b.imagePrompt);
+      setContent(b.content);
+      setQuality(b.quality);
+      setDefects(b.defects || []);
+      setProgressPct(100);
+      setProgressStage('Perbaikan AI selesai!');
+      setNotice(`Self-Repair AI selesai! Skor: ${beforeScore} → ${b.quality.score}/100 (${beforeWords} → ${b.quality.wordCount} kata). Jangan lupa klik Simpan Draft.`);
+    } catch (err) {
+      setProgressStage(null);
+      setProgressPct(0);
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Gagal menjalankan Self-Repair AI.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAutoFix = async () => {
     if (!activeProject || !keyword.trim()) return;
     setBusy(true); setError(null); setNotice(null);
@@ -218,7 +300,12 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       setCoverAlt(res.fixed.coverAlt);
       setContent(res.fixed.content);
       setQuality(res.fixed.quality);
-      setNotice(`Auto-Fix SEO selesai! Skor: ${res.beforeScore} -> ${res.fixed.quality.score}/100${res.fixed.internalLinkAdded ? ` (internal link ke ${res.fixed.internalLinkAdded.url} ditambahkan)` : ''}.`);
+      setDefects(res.fixed.defects || []);
+      const fixDetail = [
+        res.fixed.internalLinkAdded ? `internal link ke ${res.fixed.internalLinkAdded.url}` : '',
+        ...(res.fixed.deterministicFixes || []),
+      ].filter(Boolean).join('; ');
+      setNotice(`Auto-Fix SEO selesai! Skor: ${res.beforeScore} -> ${res.fixed.quality.score}/100${fixDetail ? ` (${fixDetail})` : ''}.`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal menjalankan Auto-Fix SEO.');
     } finally {
@@ -420,24 +507,45 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
             </div>
           </div>
           <div className="field">
-            <label htmlFor="art-content">Konten Artikel (Markdown H1–H3)</label>
-            <textarea id="art-content" name="content" rows={10} value={content} onChange={(e) => setContent(e.target.value)} placeholder="Klik 'Buat Artikel + Gambar Otomatis' di atas..." />
+            <Meditor
+              value={content}
+              onChange={setContent}
+              placeholder="Klik '2. Buat Artikel + Gambar Otomatis' di atas atau tulis langsung di Meditor..."
+            />
           </div>
           <div className="dash-inline-actions">
             <button type="button" className="btn btn-outline" disabled={busy || !keyword.trim()} onClick={handleAutoFix}>
               Perbaiki SEO Otomatis
             </button>
+            <button type="button" className="btn btn-primary" disabled={busy || !apStatus?.gpuOnline || !keyword.trim() || content.trim().length < 20} onClick={handleAiSelfRepair}>
+              Minta AI Perbaiki Ulang
+            </button>
             <button type="submit" className="btn btn-primary" disabled={busy || keyword.trim().length < 2 || title.trim().length < 5}>
               Simpan Draft &amp; Cek Skor
             </button>
-            <button type="button" className="btn btn-outline" disabled={!content} onClick={() => copyText('Artikel', content)}>
-              {copiedLabel === 'Artikel' ? 'Tersalin!' : 'Copy Markdown'}
+            <button type="button" className="btn btn-outline" disabled={!content} onClick={() => copyText('HTML Meditor', markdownToMeditorHtml(content))}>
+              {copiedLabel === 'HTML Meditor' ? 'HTML Tersalin!' : 'Copy HTML (Meditor)'}
+            </button>
+            <button type="button" className="btn btn-outline" disabled={!content} onClick={() => copyText('Markdown', content)}>
+              {copiedLabel === 'Markdown' ? 'Tersalin!' : 'Copy Markdown'}
             </button>
             <a className="btn btn-outline" href="https://panel.memet.web.id/" target="_blank" rel="noreferrer">
               Buka Panel Publish
             </a>
           </div>
         </form>
+
+        {defects.length > 0 && (
+          <div className="alert-box alert-error" style={{ marginTop: 14 }} role="status">
+            <Icon name="alert" size={16} />
+            <div>
+              <strong>Temuan yang masih perlu diperbaiki ({defects.length}):</strong>
+              <ul className="compact-list" style={{ marginTop: 6 }}>
+                {defects.map((d, idx) => <li key={`${d.id}-${idx}`}>{d.label}</li>)}
+              </ul>
+            </div>
+          </div>
+        )}
 
         {quality && (
           <div className="setup-box" style={{ marginTop: 14 }}>
@@ -469,7 +577,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
                 </div>
                 <div className="dash-inline-actions">
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => {
-                    setEditingId(d.id); setKeyword(d.keyword); setTitle(d.title); setMetaDesc(d.metaDescription); setSlug(d.slug); setContent(d.content); setQuality(d.quality);
+                    setEditingId(d.id); setKeyword(d.keyword); setTitle(d.title); setMetaDesc(d.metaDescription); setSlug(d.slug); setContent(d.content); setQuality(d.quality); setDefects([]);
                   }}>Edit</button>
                   <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(d.id)}>Hapus</button>
                 </div>

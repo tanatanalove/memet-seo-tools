@@ -45,6 +45,7 @@ import {
   handleAutopilotImageProxy,
   handleAutopilotPollJob,
   handleAutopilotStartImage,
+  handleAutopilotStartRepair,
   handleAutopilotStartText,
   handleAutopilotStatus,
 } from './autopilot.js';
@@ -155,6 +156,9 @@ export async function routeRequest(request, env) {
 
   const apTextMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/start-text$/);
   if (method === 'POST' && apTextMatch) return handleAutopilotStartText(request, env, apTextMatch[1]);
+
+  const apRepairMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/repair-text$/);
+  if (method === 'POST' && apRepairMatch) return handleAutopilotStartRepair(request, env, apRepairMatch[1]);
 
   const apImgMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/start-image$/);
   if (method === 'POST' && apImgMatch) return handleAutopilotStartImage(request, env, apImgMatch[1]);

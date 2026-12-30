@@ -63,6 +63,8 @@ export const Icon: React.FC<IconProps> = ({ name, size = 18, className = '' }) =
       return <svg {...props}><polyline points="6 9 12 15 18 9" /></svg>;
     case 'lock':
       return <svg {...props}><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>;
+    case 'alert':
+      return <svg {...props}><path d="m10.29 3.86-8.4 14.5A2 2 0 0 0 3.62 21h16.76a2 2 0 0 0 1.73-2.64l-8.4-14.5a2 2 0 0 0-3.42 0Z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>;
     default:
       return <svg {...props}><circle cx="12" cy="12" r="9" /></svg>;
   }

@@ -6,14 +6,17 @@ import { handleCreateProject } from '../src/projects.js';
 import {
   autoFixSeoDraft,
   buildEditorialImagePrompt,
+  diagnoseArticleDefects,
   fitMetaDescription,
   fitTitle,
   handleAutopilotDiscover,
   handleAutopilotImageProxy,
   handleAutopilotPollJob,
   handleAutopilotStartImage,
+  handleAutopilotStartRepair,
   handleAutopilotStartText,
   parseStructuredArticle,
+  repairTextDeterministically,
 } from '../src/autopilot.js';
 
 function createMemoryKV() {
@@ -150,6 +153,37 @@ Gunakan checklist sebelum tanda tangan.
   const p1 = buildEditorialImagePrompt('Indonesian developer at desk with laptop and whiteboard', 'jasa website');
   const p2 = buildEditorialImagePrompt(p1, 'jasa website');
   assert.equal((p2.match(/16:9 widescreen modern editorial photography/gi) || []).length, 1);
+
+  // Phase 5.1 — Self-repair defect detector & deterministic sanitizer (AI slop + absurd prices)
+  const badDraft = 'Di era digital saat ini, biaya pembuatan website perusahaan adalah Rp 200.000.000 - Rp 1.000.000.000 tanpa kecuali';
+  const diag = diagnoseArticleDefects(
+    { keyword: 'biaya jasa pembuatan website perusahaan', title: 'Biaya Web', metaDescription: 'Info.', content: badDraft },
+    'memet.web.id',
+  );
+  assert.equal(diag.needsAiRepair, true);
+  assert.ok(diag.defects.some((d) => d.id === 'word_count'));
+  assert.ok(diag.defects.some((d) => d.id === 'ai_slop'));
+  assert.ok(diag.defects.some((d) => d.id === 'absurd_price'));
+
+  const det = repairTextDeterministically(badDraft, 'biaya jasa pembuatan website perusahaan', 'memet.web.id');
+  assert.doesNotMatch(det.content, /Di era digital/i);
+  assert.doesNotMatch(det.content, /200\.000\.000/);
+  assert.match(det.content, /Rp 750\.000/);
+
+  const repairRes = await (await handleAutopilotStartRepair(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/repair-text`, {
+      method: 'POST',
+      cookie,
+      csrf,
+      body: { keyword: 'biaya jasa pembuatan website perusahaan', title: 'Biaya Web', metaDescription: 'Info.', content: badDraft },
+    }),
+    env,
+    prj.id,
+    async () => new Response(JSON.stringify({ ok: true, job_id: 'job_rep_1' }), { status: 200 }),
+  )).json();
+  assert.equal(repairRes.ok, true);
+  assert.equal(repairRes.jobId, 'job_rep_1');
+  assert.ok(repairRes.issuesTargeted.length >= 3);
 
   // Image proxy rejects SSRF path traversal / external URLs
   const badProxy = await handleAutopilotImageProxy(

@@ -571,6 +571,28 @@ export interface AutopilotStatus {
   indexingHonestyNote?: string;
 }
 
+export interface ArticleDefect {
+  id: string;
+  severity: 'high' | 'medium';
+  label: string;
+}
+
+export interface AutopilotArticle {
+  keyword: string;
+  title: string;
+  metaDescription: string;
+  slug: string;
+  content: string;
+  coverAlt: string;
+  coverCaption?: string;
+  imagePrompt: string;
+  internalLinkAdded?: { url: string; anchor: string } | null;
+  deterministicFixes?: string[];
+  defects?: ArticleDefect[];
+  needsAiRepair?: boolean;
+  quality: ArticleQuality;
+}
+
 export const autopilotApi = {
   status(projectId: string) {
     return request<AutopilotStatus>(`/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/status`);
@@ -585,6 +607,15 @@ export const autopilotApi = {
     return request<{ ok: true; jobId: string; model: string; modelLabel: string; keyword: string; stage: string }>(
       `/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/start-text`,
       { method: 'POST', body: JSON.stringify({ keyword, textModel }) },
+    );
+  },
+  startRepair(
+    projectId: string,
+    payload: { keyword: string; title: string; metaDescription: string; content: string; coverAlt?: string; textModel?: string },
+  ) {
+    return request<{ ok: true; jobId: string; model: string; issuesTargeted: string[]; stage: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/repair-text`,
+      { method: 'POST', body: JSON.stringify(payload) },
     );
   },
   startImage(projectId: string, imagePrompt: string, keyword: string, imageModel: string) {
@@ -602,33 +633,14 @@ export const autopilotApi = {
       stage: string;
       error?: string | null;
       imageProxyUrl?: string;
-      article?: {
-        keyword: string;
-        title: string;
-        metaDescription: string;
-        slug: string;
-        content: string;
-        coverAlt: string;
-        coverCaption: string;
-        imagePrompt: string;
-        quality: ArticleQuality;
-      };
+      article?: AutopilotArticle;
     }>(`/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/poll/${encodeURIComponent(jobId)}?${qs}`);
   },
   autoFix(projectId: string, draft: { keyword: string; title: string; metaDescription: string; slug: string; content: string; coverAlt?: string }) {
     return request<{
       ok: true;
       beforeScore: number;
-      fixed: {
-        keyword: string;
-        title: string;
-        metaDescription: string;
-        slug: string;
-        content: string;
-        coverAlt: string;
-        internalLinkAdded: { url: string; anchor: string } | null;
-        quality: ArticleQuality;
-      };
+      fixed: Omit<AutopilotArticle, 'imagePrompt' | 'coverCaption'>;
     }>(`/api/v1/projects/${encodeURIComponent(projectId)}/articles/autofix`, {
       method: 'POST',
       body: JSON.stringify(draft),
