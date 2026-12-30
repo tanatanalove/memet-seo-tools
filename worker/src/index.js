@@ -44,6 +44,8 @@ import {
   handleAutopilotDiscover,
   handleAutopilotImageProxy,
   handleAutopilotPollJob,
+  handleAutopilotMergeSection,
+  handleAutopilotStartExpand,
   handleAutopilotStartImage,
   handleAutopilotStartRepair,
   handleAutopilotStartText,
@@ -159,6 +161,12 @@ export async function routeRequest(request, env) {
 
   const apRepairMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/repair-text$/);
   if (method === 'POST' && apRepairMatch) return handleAutopilotStartRepair(request, env, apRepairMatch[1]);
+
+  const apExpandMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/expand-section$/);
+  if (method === 'POST' && apExpandMatch) return handleAutopilotStartExpand(request, env, apExpandMatch[1]);
+
+  const apMergeMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/merge-section$/);
+  if (method === 'POST' && apMergeMatch) return handleAutopilotMergeSection(request, env, apMergeMatch[1]);
 
   const apImgMatch = path.match(/^\/api\/v1\/projects\/([A-Za-z0-9_-]{6,48})\/autopilot\/start-image$/);
   if (method === 'POST' && apImgMatch) return handleAutopilotStartImage(request, env, apImgMatch[1]);

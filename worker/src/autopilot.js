@@ -115,21 +115,146 @@ const AI_SLOP_PATTERNS = [
 
 const ABSURD_PRICE_REGEX = /Rp\.?\s*(?:(?:[5-9]\d|\d{3,})\.\d{3}\.\d{3}|(?:[5-9]\d|\d{3,})\s*(?:juta|jt)|\d+(?:[.,]\d+)?\s*(?:miliar|milyar|M\b))/gi;
 
-export function diagnoseArticleDefects({ keyword = '', title = '', metaDescription = '', content = '', quality = null }, domain = '') {
+const EXPANSION_SLOTS = [
+  {
+    id: 'pricing_reality',
+    heading: 'Estimasi Biaya Realistis & Komponen Harga di Indonesia',
+    match: /estimasi biaya|rincian biaya|komponen harga|biaya realistis/i,
+    onlyForTopic: /biaya|harga|tarif|jasa|website|aplikasi|toko|company profile|sekolah|portal|hosting|seo/i,
+    instruction: 'Tulis subbagian biaya realistis di Indonesia dalam bentuk daftar poin atau tabel Markdown rapi (misal: Landing Page / UMKM Rp 250.000 – Rp 1.000.000, Company Profile Bisnis Rp 750.000 – Rp 5.000.000, Portal Berita / Katalog Rp 750.000 – Rp 3.000.000, Cloud Hosting mulai Rp 150.000/tahun, Custom Enterprise menyesuaikan ruang lingkup). Jelaskan singkat faktor pembeda tiap paket tanpa klaim berlebihan.',
+  },
+  {
+    id: 'checklist',
+    heading: 'Checklist Persiapan Sebelum Memulai',
+    match: /checklist|daftar periksa|persiapan sebelum/i,
+    onlyForTopic: null,
+    instruction: 'Tulis 6–7 poin checklist persiapan praktis yang benar-benar bisa langsung dikerjakan pembaca sebelum memulai proyek atau mengambil keputusan. Gunakan format `- **Label:** penjelasan singkat konkret.`',
+  },
+  {
+    id: 'common_mistakes',
+    heading: 'Kesalahan Umum yang Sering Terjadi & Solusinya',
+    match: /kesalahan umum|hindari kesalahan|jebakan umum/i,
+    onlyForTopic: null,
+    instruction: 'Tulis 4–5 kesalahan nyata di lapangan yang sering dilakukan pemilik bisnis/pembaca beserta solusi praktisnya. Gunakan bahasa lugas praktisi Indonesia, tanpa klise AI.',
+  },
+  {
+    id: 'faq',
+    heading: 'Pertanyaan yang Sering Diajukan (FAQ)',
+    match: /\bfaq\b|pertanyaan yang sering/i,
+    onlyForTopic: null,
+    instruction: 'Tulis tepat 4 pertanyaan nyata ala Google People Also Ask dengan format `### Pertanyaan?` diikuti jawaban padat, jujur, dan spesifik 2–3 kalimat per pertanyaan.',
+  },
+  {
+    id: 'implementation_tips',
+    heading: 'Langkah Implementasi & Tips Optimasi Jangka Panjang',
+    match: /langkah implementasi|tips optimasi|jangka panjang|strategi lanjutan/i,
+    onlyForTopic: null,
+    instruction: 'Tulis 4–5 langkah implementasi berurutan setelah proyek selesai (evaluasi performa mobile, keamanan, pembaruan konten rutin, dan pengukuran hasil di Search Console/Analytics) agar hasilnya tahan lama.',
+  },
+];
+
+export function pickNextExpansionSlot(content = '', keyword = '', usedSlots = []) {
+  const txt = String(content || '');
+  const used = new Set(Array.isArray(usedSlots) ? usedSlots : []);
+  for (const slot of EXPANSION_SLOTS) {
+    if (used.has(slot.id)) continue;
+    if (slot.onlyForTopic && !slot.onlyForTopic.test(keyword)) continue;
+    if (slot.match.test(txt)) continue;
+    return slot;
+  }
+  // Fallback if all headings matched loosely: pick any unused slot
+  return EXPANSION_SLOTS.find((s) => !used.has(s.id)) || null;
+}
+
+export function mergeSectionIntoArticle(content = '', rawSection = '', fallbackHeading = '') {
+  let section = String(rawSection || '')
+    .replace(/```(?:markdown|md)?/gi, '')
+    .replace(/```/g, '')
+    .replace(/===\s*[A-Z_]+\s*===/gi, '')
+    .trim();
+  if (!section) return String(content || '').trim();
+
+  // Downgrade any accidental H1 inside an appended section to H2
+  section = section.replace(/^#\s+/gm, '## ');
+  // Ensure inline markdown headings break onto their own line
+  section = section.replace(/([^\n#])\s+(#{2,3}\s+)/g, '$1\n\n$2');
+  // Add heading if AI forgot it
+  if (!/^##\s+/m.test(section) && fallbackHeading) {
+    section = `## ${fallbackHeading}\n\n${section}`;
+  }
+
+  const base = String(content || '').trim();
+  // Prefer inserting new SEO sections BEFORE Kesimpulan, else BEFORE closing CTA blockquote, else at end
+  const kesimpulanMarker = /\n+##\s*Kesimpulan\b/i;
+  if (kesimpulanMarker.test(base)) {
+    return base.replace(kesimpulanMarker, (m) => `\n\n${section}${m}`);
+  }
+  const ctaMarker = /\n+>\s*\*\*Butuh bantuan implementasi\?\*\*/i;
+  if (ctaMarker.test(base)) {
+    return base.replace(ctaMarker, `\n\n${section}\n\n> **Butuh bantuan implementasi?**`);
+  }
+  return `${base}\n\n${section}`.trim();
+}
+
+export function optimizeCoverAlt(rawAlt = '', title = '', keyword = '') {
+  const clean = sanitizeText(rawAlt || '', 160).replace(/["'*`]+/g, '').trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+  const generic = /^(gambar|foto|image|ilustrasi)(\s+\d+)?$/i.test(clean);
+  if (!generic && words.length >= 5 && words.length <= 18) return clean;
+  const baseTitle = sanitizeText(title || keyword || 'Panduan Website', 90);
+  return `Ilustrasi editorial mengenai ${baseTitle.toLowerCase()} di ruang kerja modern`.slice(0, 140);
+}
+
+function tokenizeShingles(text = '') {
+  const words = String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  const set = new Set();
+  for (let i = 0; i <= words.length - 3; i++) {
+    set.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
+  }
+  return set;
+}
+
+export function computeArticleUniqueness(content = '', otherDrafts = [], excludeId = null) {
+  const mine = tokenizeShingles(content);
+  if (mine.size < 10) return { uniquenessPct: 100, highestOverlapPct: 0, mostSimilarTitle: null };
+  let maxOverlap = 0;
+  let simTitle = null;
+  for (const d of otherDrafts) {
+    if (!d || (excludeId && d.id === excludeId)) continue;
+    const theirs = tokenizeShingles(d.content || '');
+    if (theirs.size < 10) continue;
+    let shared = 0;
+    for (const s of mine) if (theirs.has(s)) shared++;
+    const overlap = Math.round((shared / Math.max(1, mine.size)) * 100);
+    if (overlap > maxOverlap) {
+      maxOverlap = overlap;
+      simTitle = d.title || d.keyword || null;
+    }
+  }
+  return {
+    uniquenessPct: Math.max(0, 100 - maxOverlap),
+    highestOverlapPct: maxOverlap,
+    mostSimilarTitle: maxOverlap >= 20 ? simTitle : null,
+  };
+}
+
+export function diagnoseArticleDefects({ keyword = '', title = '', metaDescription = '', content = '', coverAlt = '', quality = null }, domain = '') {
   const txt = String(content || '');
   const q = quality || evaluateArticleQuality({ title, metaDescription, content: txt, keyword });
   const defects = [];
 
   if (q.wordCount < 600) {
-    defects.push({ id: 'word_count', severity: 'high', label: `Artikel terlalu pendek (${q.wordCount} kata, target minimal 650 kata).` });
+    defects.push({ id: 'word_count', severity: 'high', label: `Artikel terlalu pendek (${q.wordCount} kata, target minimal 650 kata — kurang ${Math.max(0, 650 - q.wordCount)} kata).` });
   }
   if (q.keywordDensityPct > 3) {
     defects.push({ id: 'keyword_stuffing', severity: 'high', label: `Kerapatan keyword terlalu tinggi (${q.keywordDensityPct}%, target <= 2.5%).` });
   }
-  if (q.titleLen < 45 || q.titleLen > 65) {
-    if (title.length < 45 || title.length > 65) {
-      defects.push({ id: 'title_len', severity: 'medium', label: `Panjang SEO Title di luar 45–65 karakter (${title.length} karakter).` });
-    }
+  if (title.length < 45 || title.length > 65) {
+    defects.push({ id: 'title_len', severity: 'medium', label: `Panjang SEO Title di luar 45–65 karakter (${title.length} karakter).` });
   }
   if (metaDescription.length < 120 || metaDescription.length > 160) {
     defects.push({ id: 'meta_len', severity: 'medium', label: `Panjang Meta Description di luar 120–160 karakter (${metaDescription.length} karakter).` });
@@ -142,6 +267,10 @@ export function diagnoseArticleDefects({ keyword = '', title = '', metaDescripti
   }
   if (q.linkCount < 1) {
     defects.push({ id: 'internal_links', severity: 'medium', label: 'Belum ada tautan internal kontekstual.' });
+  }
+  const altWords = String(coverAlt || '').trim().split(/\s+/).filter(Boolean).length;
+  if (coverAlt && altWords < 5) {
+    defects.push({ id: 'image_alt', severity: 'low', label: `Alt text gambar terlalu singkat (${altWords} kata).` });
   }
 
   for (const p of AI_SLOP_PATTERNS) {
@@ -205,6 +334,9 @@ export function repairTextDeterministically(content = '', keyword = '', domain =
   out = out.replace(/^(\s*(?:[-*]|\d+\.)\s+.*[^.!?:;,)\]`>])$/gm, '$1.');
   if (out !== beforePunct) fixes.push('Rapikan tanda baca akhir daftar poin');
 
+  // Strip stray standalone dot lines sometimes emitted by 14B models between numbered items
+  out = out.replace(/^\s*\.\s*$/gm, '');
+
   // Ensure inline markdown headings (e.g. "...biayanya. ## Faktor-Faktor") break cleanly onto their own line
   out = out.replace(/([^\n#])\s+(#{1,3}\s+)/g, '$1\n\n$2');
 
@@ -220,7 +352,7 @@ export function autoFixSeoDraft({ keyword, title, metaDescription, slug, content
   const fixedSlug = slugifySeo(slug || fixedTitle, 72);
   const detRepair = repairTextDeterministically(String(content || '').trim(), cleanKw, domain);
   let fixedContent = detRepair.content;
-  const fixedAlt = sanitizeText(coverAlt || `${fixedTitle} — ilustrasi editorial`, 160);
+  const fixedAlt = optimizeCoverAlt(coverAlt, fixedTitle, cleanKw);
 
   // Ensure single H1 heading at top
   const h1Matches = fixedContent.match(/^#\s+/gm) || [];
@@ -626,6 +758,116 @@ export async function handleAutopilotStartRepair(request, env, projectId, fetchI
   });
 }
 
+export async function handleAutopilotStartExpand(request, env, projectId, fetchImpl = fetch) {
+  const auth = await authenticateRequest(request, env, { requireCsrf: true });
+  if (!auth.ok) return auth.response;
+
+  const project = await env.MEMET_SEO_KV.get(PROJECT_KEY(projectId), 'json');
+  if (!project || project.ownerId !== auth.user.id) {
+    return errorResponse('NOT_FOUND', 'Proyek tidak ditemukan.', 404);
+  }
+  if (!env?.OPENAI_API_KEY) {
+    return errorResponse('LLM_NOT_CONFIGURED', 'API key CET AI belum dikonfigurasi pada Worker.', 503);
+  }
+
+  const body = await readJsonBody(request, 65_536);
+  if (!body.ok) return errorResponse(body.code, body.message, body.status);
+
+  const keyword = sanitizeText(body.data.keyword || '', 100);
+  const title = sanitizeText(body.data.title || keyword, 120);
+  const content = String(body.data.content || '').trim();
+  const usedSlots = Array.isArray(body.data.usedSlots) ? body.data.usedSlots : [];
+  const textModel = ALLOWED_TEXT_MODELS[body.data.textModel] ? body.data.textModel : 'colab-qwen2.5-coder-14b';
+
+  if (keyword.length < 2) return errorResponse('INVALID_INPUT', 'Keyword wajib diisi.', 400);
+
+  const slot = (body.data.slotId && EXPANSION_SLOTS.find((s) => s.id === body.data.slotId)) || pickNextExpansionSlot(content, keyword, usedSlots);
+  if (!slot) {
+    return jsonResponse({ ok: true, done: true, message: 'Semua bagian SEO bernilai tinggi sudah tersedia.' });
+  }
+
+  const existingHeadings = [...content.matchAll(/^#{1,3}\s+(.+)$/gm)].map((m) => m[1].trim()).slice(0, 12);
+
+  const systemPrompt = [
+    'Anda adalah Penulis SEO Senior Indonesia. Tulis HANYA 1 bagian tambahan artikel yang diminta — BUKAN seluruh artikel, TANPA heading `# H1`, TANPA kata pengantar, TANPA penutup basa-basi.',
+    'Target panjang: 200–260 kata yang padat, praktis, unik, dan mudah dipahami pembaca Indonesia.',
+    'DILARANG memakai klise AI ("Di era digital", "Tak dapat dipungkiri", "Sebagai kesimpulan").',
+    'Jaga pengulangan kata kunci utama tetap alami (maksimal 1 kali dalam bagian ini, selebihnya pakai sinonim).',
+    `Wajib mulai tepat dengan: ## ${slot.heading}`,
+  ].join('\n');
+
+  const userPrompt = [
+    `Judul artikel induk: "${title}"`,
+    `Topik/keyword: "${keyword}"`,
+    `Subjudul yang SUDAH ADA (DILARANG mengulang isi yang sama): ${existingHeadings.join(' | ') || '(belum ada)'}`,
+    `TUGAS ANDA: ${slot.instruction}`,
+    `Langsung tulis mulai dari "## ${slot.heading}" (200–260 kata, padat & konkret).`,
+  ].join('\n\n');
+
+  const resp = await fetchImpl(`${cetRoot(env)}/api/chat/send`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      message: userPrompt,
+      mode: 'chat',
+      model: textModel,
+      max_tokens: 1200,
+      system_prompt: systemPrompt,
+      history: [],
+    }),
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data?.ok || !data?.job_id) {
+    return errorResponse('CET_JOB_ERROR', data?.detail || data?.error || `Gagal kirim job ekspansi bagian ke GPU L4 (HTTP ${resp.status}).`, 502);
+  }
+
+  return jsonResponse({
+    ok: true,
+    done: false,
+    jobId: data.job_id,
+    slotId: slot.id,
+    slotHeading: slot.heading,
+    model: textModel,
+    stage: `Menulis bagian "${slot.heading}" di GPU L4...`,
+  });
+}
+
+export async function handleAutopilotMergeSection(request, env, projectId) {
+  const auth = await authenticateRequest(request, env, { requireCsrf: true });
+  if (!auth.ok) return auth.response;
+
+  const project = await env.MEMET_SEO_KV.get(PROJECT_KEY(projectId), 'json');
+  if (!project || project.ownerId !== auth.user.id) {
+    return errorResponse('NOT_FOUND', 'Proyek tidak ditemukan.', 404);
+  }
+
+  const body = await readJsonBody(request, 65_536);
+  if (!body.ok) return errorResponse(body.code, body.message, body.status);
+
+  const beforeQuality = evaluateArticleQuality({
+    title: body.data.title || '',
+    metaDescription: body.data.metaDescription || '',
+    content: body.data.content || '',
+    keyword: body.data.keyword || '',
+  });
+  const merged = mergeSectionIntoArticle(body.data.content || '', body.data.sectionMarkdown || '', body.data.slotHeading || '');
+  const fixed = autoFixSeoDraft({ ...body.data, content: merged }, project.domain);
+  const existingDrafts = (await env.MEMET_SEO_KV.get(ARTICLES_KEY(project.id), 'json')) || [];
+  const uniqueness = computeArticleUniqueness(fixed.content, existingDrafts, body.data.excludeDraftId || null);
+
+  return jsonResponse({
+    ok: true,
+    beforeWords: beforeQuality.wordCount,
+    afterWords: fixed.quality.wordCount,
+    addedWords: Math.max(0, fixed.quality.wordCount - beforeQuality.wordCount),
+    uniqueness,
+    fixed,
+  });
+}
+
 export async function handleAutopilotStartImage(request, env, projectId, fetchImpl = fetch) {
   const auth = await authenticateRequest(request, env, { requireCsrf: true });
   if (!auth.ok) return auth.response;
@@ -734,6 +976,18 @@ export async function handleAutopilotPollJob(request, env, projectId, jobId, fet
     });
   }
 
+  if (kind === 'expand') {
+    const sectionMarkdown = String(data.reply || '').trim();
+    if (!sectionMarkdown) return errorResponse('EMPTY_AI_REPLY', 'Bagian tambahan kosong dari GPU L4.', 502);
+    return jsonResponse({
+      ok: true,
+      status: 'completed',
+      progress: 100,
+      stage: 'Bagian SEO tambahan selesai ditulis!',
+      sectionMarkdown,
+    });
+  }
+
   const parsed = parseStructuredArticle(data.reply || '', keyword || 'Panduan SEO');
   if (!parsed) {
     return errorResponse('EMPTY_AI_REPLY', 'GPU selesai namun respons teks kosong.', 502);
@@ -749,6 +1003,8 @@ export async function handleAutopilotPollJob(request, env, projectId, jobId, fet
     },
     project.domain,
   );
+  const existingDrafts = (await env.MEMET_SEO_KV.get(ARTICLES_KEY(project.id), 'json')) || [];
+  const uniqueness = computeArticleUniqueness(fixed.content, existingDrafts, null);
 
   return jsonResponse({
     ok: true,
@@ -757,6 +1013,7 @@ export async function handleAutopilotPollJob(request, env, projectId, jobId, fet
     stage: 'Artikel SEO selesai & auto-perbaikan diterapkan!',
     article: {
       ...fixed,
+      uniqueness,
       coverCaption: sanitizeText(parsed.coverCaption || fixed.title, 200),
       imagePrompt: buildEditorialImagePrompt(parsed.imagePrompt, keyword || fixed.title),
     },
@@ -815,7 +1072,9 @@ export async function handleAutoFixSeo(request, env, projectId) {
     keyword: body.data.keyword || '',
   });
   const fixed = autoFixSeoDraft(body.data, project.domain);
+  const existingDrafts = (await env.MEMET_SEO_KV.get(ARTICLES_KEY(project.id), 'json')) || [];
+  const uniqueness = computeArticleUniqueness(fixed.content, existingDrafts, body.data.excludeDraftId || null);
   logEvent('articles.autofixed', { userId: auth.user.id, projectId: project.id, before: before.score, after: fixed.quality.score });
 
-  return jsonResponse({ ok: true, beforeScore: before.score, fixed });
+  return jsonResponse({ ok: true, beforeScore: before.score, fixed: { ...fixed, uniqueness } });
 }

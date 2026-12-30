@@ -6,16 +6,22 @@ import { handleCreateProject } from '../src/projects.js';
 import {
   autoFixSeoDraft,
   buildEditorialImagePrompt,
+  computeArticleUniqueness,
   diagnoseArticleDefects,
   fitMetaDescription,
   fitTitle,
   handleAutopilotDiscover,
   handleAutopilotImageProxy,
+  handleAutopilotMergeSection,
   handleAutopilotPollJob,
+  handleAutopilotStartExpand,
   handleAutopilotStartImage,
   handleAutopilotStartRepair,
   handleAutopilotStartText,
+  mergeSectionIntoArticle,
+  optimizeCoverAlt,
   parseStructuredArticle,
+  pickNextExpansionSlot,
   repairTextDeterministically,
 } from '../src/autopilot.js';
 
@@ -184,6 +190,60 @@ Gunakan checklist sebelum tanda tangan.
   assert.equal(repairRes.ok, true);
   assert.equal(repairRes.jobId, 'job_rep_1');
   assert.ok(repairRes.issuesTargeted.length >= 3);
+
+  // Phase 5.2 — Multi-pass section expansion, merge, image alt optimizer, uniqueness check
+  const nextSlot = pickNextExpansionSlot('# Judul\n\n## Pendahuluan\nIsi singkat.', 'biaya jasa pembuatan website perusahaan', []);
+  assert.equal(nextSlot.id, 'pricing_reality');
+  const merged = mergeSectionIntoArticle(
+    '# Judul\n\nIsi awal.\n\n> **Butuh bantuan implementasi?** [Link](https://memet.web.id/)',
+    '# Estimasi Biaya Realistis\nRincian biaya Rp 750.000 - Rp 5.000.000.',
+    'Estimasi Biaya Realistis',
+  );
+  assert.match(merged, /## Estimasi Biaya Realistis/);
+  assert.ok(merged.indexOf('## Estimasi Biaya Realistis') < merged.indexOf('Butuh bantuan implementasi'));
+
+  assert.ok(optimizeCoverAlt('gambar 1', 'Biaya Website Perusahaan', 'biaya website').split(/\s+/).length >= 5);
+  const uniq = computeArticleUniqueness('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi', [{ id: 'd1', title: 'Old', content: 'satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas' }]);
+  assert.equal(uniq.uniquenessPct, 100);
+
+  const expStart = await (await handleAutopilotStartExpand(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/expand-section`, {
+      method: 'POST', cookie, csrf, body: { keyword: 'biaya jasa pembuatan website perusahaan', title: 'Biaya Web', content: '# Judul\n\nIsi singkat.' },
+    }),
+    env,
+    prj.id,
+    async () => new Response(JSON.stringify({ ok: true, job_id: 'job_exp_1' }), { status: 200 }),
+  )).json();
+  assert.equal(expStart.jobId, 'job_exp_1');
+  assert.equal(expStart.slotId, 'pricing_reality');
+
+  const expPoll = await (await handleAutopilotPollJob(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/poll/job_exp_1?kind=expand`, { cookie }),
+    env,
+    prj.id,
+    'job_exp_1',
+    async () => new Response(JSON.stringify({ status: 'completed', progress: 100, reply: '## Estimasi Biaya Realistis\n\nPaket UMKM Rp 250.000.' }), { status: 200 }),
+  )).json();
+  assert.match(expPoll.sectionMarkdown, /Estimasi Biaya Realistis/);
+
+  const mergeRes = await (await handleAutopilotMergeSection(
+    makeReq(`/api/v1/projects/${prj.id}/autopilot/merge-section`, {
+      method: 'POST', cookie, csrf, body: {
+        keyword: 'biaya jasa pembuatan website perusahaan',
+        title: 'Biaya Jasa Pembuatan Website Perusahaan: Panduan Lengkap',
+        metaDescription: 'Panduan lengkap estimasi biaya jasa pembuatan website perusahaan di Indonesia mulai dari UMKM hingga company profile modern.',
+        slug: 'biaya-jasa-pembuatan-website-perusahaan',
+        content: '# Biaya Web\n\nIsi awal.',
+        sectionMarkdown: expPoll.sectionMarkdown,
+        slotHeading: expStart.slotHeading,
+      },
+    }),
+    env,
+    prj.id,
+  )).json();
+  assert.equal(mergeRes.ok, true);
+  assert.ok(mergeRes.afterWords > mergeRes.beforeWords);
+  assert.equal(mergeRes.uniqueness.uniquenessPct, 100);
 
   // Image proxy rejects SSRF path traversal / external URLs
   const badProxy = await handleAutopilotImageProxy(

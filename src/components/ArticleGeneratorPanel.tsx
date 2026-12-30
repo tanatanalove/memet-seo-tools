@@ -8,6 +8,8 @@ import {
   type ArticleDefect,
   type ArticleDraft,
   type ArticleQuality,
+  type ArticleUniqueness,
+  type AutopilotArticle,
   type AutopilotKeyword,
   type AutopilotStatus,
   type WebsiteProject,
@@ -37,6 +39,8 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
   const [content, setContent] = useState('');
   const [quality, setQuality] = useState<ArticleQuality | null>(null);
   const [defects, setDefects] = useState<ArticleDefect[]>([]);
+  const [uniqueness, setUniqueness] = useState<ArticleUniqueness | null>(null);
+  const [repairLog, setRepairLog] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -63,6 +67,8 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
     setCoverPreviewUrl('');
     setQuality(null);
     setDefects([]);
+    setUniqueness(null);
+    setRepairLog([]);
     if (!activeProject) return;
     load(activeProject.id);
   }, [activeProject?.id]);
@@ -96,7 +102,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
     }
   };
 
-  const pollUntilDone = async (projectId: string, jobId: string, kind: 'text' | 'image', kw: string, basePct: number, spanPct: number) => {
+  const pollUntilDone = async (projectId: string, jobId: string, kind: 'text' | 'image' | 'expand', kw: string, basePct: number, spanPct: number) => {
     const startedAt = Date.now();
     // Up to 120 * 3s = 6 min to survive cold model swaps on Google Colab L4
     for (let i = 0; i < 120; i++) {
@@ -111,6 +117,109 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       await sleep(3000);
     }
     throw new Error(`Timeout menunggu hasil ${kind} dari GPU Colab L4 (>6 menit). Coba ulangi atau pilih model lebih ringan (Dolphin 3.0 8B).`);
+  };
+
+  /**
+   * Multi-pass autonomous editorial loop:
+   * 1) Surgical AI rewrite if stuffing / AI-slop / absurd prices exist
+   * 2) Focused section expansion loop (up to 4 passes) while wordCount < 650
+   *    — because 14B local chat models excel at 200-260 word focused sections!
+   * 3) Auto-fix & uniqueness check
+   */
+  const runAutonomousRepairLoop = async (
+    projectId: string,
+    initial: Omit<AutopilotArticle, 'imagePrompt' | 'coverCaption'> & { imagePrompt?: string },
+    targetKw: string,
+    excludeDraftId: string | null,
+    basePct: number,
+    spanPct: number,
+  ) => {
+    let cur = initial;
+    const logs: string[] = [];
+    const usedSlots: string[] = [];
+
+    if (cur.deterministicFixes?.length) {
+      logs.push(`Auto-Fix awal: ${cur.deterministicFixes.join('; ')}`);
+    }
+
+    // Pass A: Surgical rewrite ONLY for prose/factual/stuffing defects (not mere word count — expansion handles depth far better!)
+    const proseDefects = (cur.defects || []).filter((d) =>
+      d.id === 'absurd_price' || d.id === 'ai_slop' || d.id === 'keyword_stuffing',
+    );
+    if (proseDefects.length > 0 && apStatus?.gpuOnline) {
+      const bScore = cur.quality.score;
+      const bWords = cur.quality.wordCount;
+      setProgressPct(basePct);
+      setProgressStage(`Memperbaiki ${proseDefects.map((d) => d.id).join(', ')} di GPU L4...`);
+      try {
+        const repJob = await autopilotApi.startRepair(projectId, {
+          keyword: targetKw,
+          title: cur.title,
+          metaDescription: cur.metaDescription,
+          content: cur.content,
+          coverAlt: cur.coverAlt,
+          textModel,
+        });
+        const repDone = await pollUntilDone(projectId, repJob.jobId, 'text', targetKw, basePct, Math.round(spanPct * 0.35));
+        if (repDone.article) {
+          const cand = repDone.article;
+          const candProseDefects = (cand.defects || []).filter((d) => d.id === 'absurd_price' || d.id === 'ai_slop' || d.id === 'keyword_stuffing').length;
+          if (candProseDefects < proseDefects.length || cand.quality.score > bScore || (cand.quality.score === bScore && cand.quality.wordCount > bWords)) {
+            cur = cand;
+            logs.push(`Rewrite AI memperbaiki cacat bahasa/harga/stuffing: ${bScore} → ${cand.quality.score}/100 (${bWords} → ${cand.quality.wordCount} kata)`);
+          }
+        }
+      } catch (e) {
+        logs.push(`Rewrite AI dilewati sementara (${e instanceof Error ? e.message : 'error'})`);
+      }
+    }
+
+    // Pass B: Focused Autonomous Section Expansion Loop until >= 650 words (max 4 passes)
+    for (let pass = 1; pass <= 4; pass++) {
+      if (cur.quality.wordCount >= 650 && cur.quality.score >= 100) break;
+      if (cur.quality.wordCount >= 650) break;
+      if (!apStatus?.gpuOnline) break;
+
+      const passBase = basePct + Math.round(spanPct * (0.3 + (pass - 1) * 0.16));
+      setProgressPct(Math.min(92, passBase));
+      setProgressStage(`Memperdalam artikel (${cur.quality.wordCount}/650 kata) — Menambah bagian #${pass}...`);
+      try {
+        const expStart = await autopilotApi.startExpand(projectId, {
+          keyword: targetKw,
+          title: cur.title,
+          content: cur.content,
+          usedSlots,
+          textModel,
+        });
+        if (expStart.done || !expStart.jobId) {
+          logs.push('Semua bagian SEO bernilai tinggi sudah terpasang.');
+          break;
+        }
+        if (expStart.slotId) usedSlots.push(expStart.slotId);
+        setProgressStage(`Menulis "${expStart.slotHeading}" (${cur.quality.wordCount} kata → target 650+)...`);
+        const expDone = await pollUntilDone(projectId, expStart.jobId, 'expand', targetKw, passBase, Math.round(spanPct * 0.15));
+        if (expDone.sectionMarkdown) {
+          const merged = await autopilotApi.mergeSection(projectId, {
+            keyword: targetKw,
+            title: cur.title,
+            metaDescription: cur.metaDescription,
+            slug: cur.slug,
+            content: cur.content,
+            coverAlt: cur.coverAlt,
+            sectionMarkdown: expDone.sectionMarkdown,
+            slotHeading: expStart.slotHeading,
+            excludeDraftId,
+          });
+          cur = { ...merged.fixed, uniqueness: merged.uniqueness, imagePrompt: cur.imagePrompt };
+          logs.push(`+ Bagian "${expStart.slotHeading}" (+${merged.addedWords} kata → ${merged.afterWords} kata · Skor ${merged.fixed.quality.score}/100)`);
+        }
+      } catch (e) {
+        logs.push(`Ekspansi bagian #${pass} gagal sementara (${e instanceof Error ? e.message : 'error'})`);
+        break;
+      }
+    }
+
+    return { article: cur, logs };
   };
 
   const handleFullAutopilot = async () => {
@@ -132,64 +241,34 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       setProgressPct(12);
       setProgressStage(`2/4 Menulis artikel lengkap (${textModel}) untuk "${targetKw}"...`);
       const textJob = await autopilotApi.startText(activeProject.id, targetKw, textModel);
-      const textDone = await pollUntilDone(activeProject.id, textJob.jobId, 'text', targetKw, 12, 26);
+      const textDone = await pollUntilDone(activeProject.id, textJob.jobId, 'text', targetKw, 10, 20);
       if (!textDone.article) throw new Error('Artikel kosong dari GPU L4.');
 
-      let a = textDone.article;
-      let repairNote = '';
+      const initialScore = textDone.article.quality.score;
+      const initialWords = textDone.article.quality.wordCount;
 
-      // Step 2b: Autonomous AI Self-Repair if Pass 1 is incompetent (<600 words, stuffing, AI slop, or absurd price!)
-      if (a.needsAiRepair && apStatus?.gpuOnline) {
-        const beforeScore = a.quality.score;
-        const beforeWords = a.quality.wordCount;
-        const beforeDefects = a.defects?.length || 0;
-        setProgressPct(40);
-        setProgressStage(`2b/4 Kualitas Pass 1 belum cukup (${beforeScore}/100, ${beforeWords} kata) — AI sedang memperbaiki sendiri...`);
-        try {
-          const repairJob = await autopilotApi.startRepair(activeProject.id, {
-            keyword: targetKw,
-            title: a.title,
-            metaDescription: a.metaDescription,
-            content: a.content,
-            coverAlt: a.coverAlt,
-            textModel,
-          });
-          const repairDone = await pollUntilDone(activeProject.id, repairJob.jobId, 'text', targetKw, 42, 22);
-          if (repairDone.article) {
-            const b = repairDone.article;
-            const afterDefects = b.defects?.length || 0;
-            const isBetter =
-              b.quality.score > beforeScore ||
-              (b.quality.score === beforeScore && b.quality.wordCount > beforeWords) ||
-              afterDefects < beforeDefects;
-            if (isBetter) {
-              a = b;
-              repairNote = ` · Self-Repair AI: ${beforeScore}→${b.quality.score}/100 (${beforeWords}→${b.quality.wordCount} kata)`;
-            } else {
-              repairNote = ` · Self-Repair AI dicoba (versi awal dipertahankan: ${beforeScore}/100)`;
-            }
-          }
-        } catch {
-          repairNote = ' · Self-Repair AI dilewati sementara (Pass 1 + Auto-Fix dipertahankan)';
-        }
-      }
+      // Step 2b: Autonomous Multi-Pass Repair + Section Expansion until >= 650 words & clean SEO!
+      const repaired = await runAutonomousRepairLoop(activeProject.id, textDone.article, targetKw, null, 32, 40);
+      const a = repaired.article;
+      setRepairLog(repaired.logs);
 
       setTitle(a.title);
       setMetaDesc(a.metaDescription);
       setSlug(a.slug);
       setCoverAlt(a.coverAlt);
-      setImagePrompt(a.imagePrompt);
+      if (a.imagePrompt) setImagePrompt(a.imagePrompt);
       setContent(a.content);
       setQuality(a.quality);
       setDefects(a.defects || []);
+      setUniqueness(a.uniqueness || null);
 
       // Step 3: Generate editorial featured image via CET AI FLUX.2 / Z-Image-Turbo
       let imgUrl = '';
-      setProgressPct(66);
+      setProgressPct(74);
       setProgressStage(`3/4 Merender gambar utama (${imageModel})...`);
       try {
-        const imgJob = await autopilotApi.startImage(activeProject.id, a.imagePrompt, targetKw, imageModel);
-        const imgDone = await pollUntilDone(activeProject.id, imgJob.jobId, 'image', targetKw, 68, 25);
+        const imgJob = await autopilotApi.startImage(activeProject.id, a.imagePrompt || a.title, targetKw, imageModel);
+        const imgDone = await pollUntilDone(activeProject.id, imgJob.jobId, 'image', targetKw, 76, 18);
         if (imgDone.imageProxyUrl) {
           imgUrl = imgDone.imageProxyUrl;
           setCoverPreviewUrl(imgUrl);
@@ -212,7 +291,8 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       setQuality(saved.draft.quality);
       setProgressPct(100);
       setProgressStage('Selesai!');
-      setNotice(`Paket SEO selesai! "${a.title}" — Skor: ${saved.draft.quality.score}/100 (${saved.draft.quality.passedCount}/${saved.draft.quality.totalChecks} cek)${repairNote}${imgUrl ? ' + Featured Image siap!' : ''}. Tinjau di Meditor lalu kirim/salin ke panel.memet.web.id.`);
+      const uniqTxt = a.uniqueness ? ` · Unik ${a.uniqueness.uniquenessPct}%` : '';
+      setNotice(`Paket SEO selesai! "${a.title}" — Skor: ${initialScore}→${saved.draft.quality.score}/100 (${initialWords}→${saved.draft.quality.wordCount} kata · ${saved.draft.quality.passedCount}/${saved.draft.quality.totalChecks} cek${uniqTxt})${imgUrl ? ' + Featured Image siap!' : ''}.`);
       await load(activeProject.id);
     } catch (err) {
       setProgressStage(null);
@@ -250,23 +330,25 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
 
   const handleAiSelfRepair = async () => {
     if (!activeProject || !keyword.trim() || content.trim().length < 20) return;
-    setBusy(true); setError(null); setNotice(null);
-    const beforeScore = quality?.score ?? 0;
-    const beforeWords = quality?.wordCount ?? 0;
-    setProgressPct(10);
-    setProgressStage('Menjalankan Self-Repair AI di GPU L4...');
+    setBusy(true); setError(null); setNotice(null); setRepairLog([]);
+    setProgressPct(6);
+    setProgressStage('Menganalisis seluruh cacat artikel & keunikan...');
     try {
-      const repairJob = await autopilotApi.startRepair(activeProject.id, {
-        keyword: keyword.trim(),
-        title,
-        metaDescription: metaDesc,
-        content,
-        coverAlt,
-        textModel,
+      const diagRes = await autopilotApi.autoFix(activeProject.id, {
+        keyword: keyword.trim(), title, metaDescription: metaDesc, slug, content, coverAlt, excludeDraftId: editingId,
       });
-      const repairDone = await pollUntilDone(activeProject.id, repairJob.jobId, 'text', keyword.trim(), 15, 78);
-      if (!repairDone.article) throw new Error('Respons perbaikan AI kosong.');
-      const b = repairDone.article;
+      const beforeScore = diagRes.beforeScore;
+      const beforeWords = quality?.wordCount ?? diagRes.fixed.quality.wordCount;
+
+      const repaired = await runAutonomousRepairLoop(
+        activeProject.id,
+        { ...diagRes.fixed, imagePrompt },
+        keyword.trim(),
+        editingId,
+        12,
+        80,
+      );
+      const b = repaired.article;
       setTitle(b.title);
       setMetaDesc(b.metaDescription);
       setSlug(b.slug);
@@ -275,13 +357,31 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       setContent(b.content);
       setQuality(b.quality);
       setDefects(b.defects || []);
+      setUniqueness(b.uniqueness || null);
+      setRepairLog(repaired.logs);
+
+      // Auto-save repaired draft so improvements are never lost!
+      setProgressPct(95);
+      setProgressStage('Menyimpan hasil perbaikan total...');
+      const saved = await phase3Api.saveArticleDraft(activeProject.id, {
+        id: editingId || undefined,
+        keyword: keyword.trim(),
+        title: b.title,
+        metaDescription: b.metaDescription,
+        slug: b.slug,
+        content: b.content,
+      });
+      setEditingId(saved.draft.id);
+      setQuality(saved.draft.quality);
       setProgressPct(100);
-      setProgressStage('Perbaikan AI selesai!');
-      setNotice(`Self-Repair AI selesai! Skor: ${beforeScore} → ${b.quality.score}/100 (${beforeWords} → ${b.quality.wordCount} kata). Jangan lupa klik Simpan Draft.`);
+      setProgressStage('Perbaikan total selesai!');
+      const uniqTxt = b.uniqueness ? ` · Unik ${b.uniqueness.uniquenessPct}%` : '';
+      setNotice(`Perbaikan Total AI selesai & tersimpan! Skor: ${beforeScore} → ${saved.draft.quality.score}/100 (${beforeWords} → ${saved.draft.quality.wordCount} kata · ${saved.draft.quality.passedCount}/${saved.draft.quality.totalChecks} cek${uniqTxt}).`);
+      await load(activeProject.id);
     } catch (err) {
       setProgressStage(null);
       setProgressPct(0);
-      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Gagal menjalankan Self-Repair AI.');
+      setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Gagal menjalankan Perbaikan Total AI.');
     } finally {
       setBusy(false);
     }
@@ -292,7 +392,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
     setBusy(true); setError(null); setNotice(null);
     try {
       const res = await autopilotApi.autoFix(activeProject.id, {
-        keyword: keyword.trim(), title, metaDescription: metaDesc, slug, content, coverAlt,
+        keyword: keyword.trim(), title, metaDescription: metaDesc, slug, content, coverAlt, excludeDraftId: editingId,
       });
       setTitle(res.fixed.title);
       setMetaDesc(res.fixed.metaDescription);
@@ -301,6 +401,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
       setContent(res.fixed.content);
       setQuality(res.fixed.quality);
       setDefects(res.fixed.defects || []);
+      setUniqueness(res.fixed.uniqueness || null);
       const fixDetail = [
         res.fixed.internalLinkAdded ? `internal link ke ${res.fixed.internalLinkAdded.url}` : '',
         ...(res.fixed.deterministicFixes || []),
@@ -480,9 +581,16 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
             <h3>Editor Draft &amp; Auto-Fix SEO</h3>
             <p>Review singkat sebelum diterbitkan ke <code>panel.memet.web.id</code>.</p>
           </div>
-          <span className={`src-badge ${quality && quality.score >= 85 ? 'src-live' : 'src-off'}`}>
-            {quality ? `SKOR ${quality.score}/100` : 'HUMAN REVIEW'}
-          </span>
+          <div className="dash-inline-actions">
+            {uniqueness && (
+              <span className={`src-badge ${uniqueness.uniquenessPct >= 80 ? 'src-live' : 'src-err'}`}>
+                UNIK {uniqueness.uniquenessPct}%
+              </span>
+            )}
+            <span className={`src-badge ${quality && quality.score >= 85 ? 'src-live' : 'src-off'}`}>
+              {quality ? `SKOR ${quality.score}/100` : 'HUMAN REVIEW'}
+            </span>
+          </div>
         </div>
 
         <form className="auth-form" onSubmit={handleSave}>
@@ -518,7 +626,7 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
               Perbaiki SEO Otomatis
             </button>
             <button type="button" className="btn btn-primary" disabled={busy || !apStatus?.gpuOnline || !keyword.trim() || content.trim().length < 20} onClick={handleAiSelfRepair}>
-              Minta AI Perbaiki Ulang
+              Perbaiki Total Otomatis (AI)
             </button>
             <button type="submit" className="btn btn-primary" disabled={busy || keyword.trim().length < 2 || title.trim().length < 5}>
               Simpan Draft &amp; Cek Skor
@@ -534,6 +642,15 @@ export const ArticleGeneratorPanel: React.FC<ArticleGeneratorPanelProps> = ({ ac
             </a>
           </div>
         </form>
+
+        {repairLog.length > 0 && (
+          <div className="setup-box" style={{ marginTop: 14 }}>
+            <h4>Log Perbaikan Otomatis ({repairLog.length} tindakan AI)</h4>
+            <ul className="compact-list">
+              {repairLog.map((l, idx) => <li key={idx}>✅ {l}</li>)}
+            </ul>
+          </div>
+        )}
 
         {defects.length > 0 && (
           <div className="alert-box alert-error" style={{ marginTop: 14 }} role="status">

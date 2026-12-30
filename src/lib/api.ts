@@ -573,8 +573,14 @@ export interface AutopilotStatus {
 
 export interface ArticleDefect {
   id: string;
-  severity: 'high' | 'medium';
+  severity: 'high' | 'medium' | 'low';
   label: string;
+}
+
+export interface ArticleUniqueness {
+  uniquenessPct: number;
+  highestOverlapPct: number;
+  mostSimilarTitle: string | null;
 }
 
 export interface AutopilotArticle {
@@ -590,6 +596,7 @@ export interface AutopilotArticle {
   deterministicFixes?: string[];
   defects?: ArticleDefect[];
   needsAiRepair?: boolean;
+  uniqueness?: ArticleUniqueness;
   quality: ArticleQuality;
 }
 
@@ -618,13 +625,48 @@ export const autopilotApi = {
       { method: 'POST', body: JSON.stringify(payload) },
     );
   },
+  startExpand(
+    projectId: string,
+    payload: { keyword: string; title: string; content: string; usedSlots?: string[]; slotId?: string; textModel?: string },
+  ) {
+    return request<{ ok: true; done: boolean; message?: string; jobId?: string; slotId?: string; slotHeading?: string; model?: string; stage?: string }>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/expand-section`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+  mergeSection(
+    projectId: string,
+    payload: {
+      keyword: string;
+      title: string;
+      metaDescription: string;
+      slug: string;
+      content: string;
+      coverAlt?: string;
+      sectionMarkdown: string;
+      slotHeading?: string;
+      excludeDraftId?: string | null;
+    },
+  ) {
+    return request<{
+      ok: true;
+      beforeWords: number;
+      afterWords: number;
+      addedWords: number;
+      uniqueness: ArticleUniqueness;
+      fixed: Omit<AutopilotArticle, 'imagePrompt' | 'coverCaption'>;
+    }>(`/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/merge-section`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
   startImage(projectId: string, imagePrompt: string, keyword: string, imageModel: string) {
     return request<{ ok: true; jobId: string; model: string; modelLabel: string; usedPrompt: string; stage: string }>(
       `/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/start-image`,
       { method: 'POST', body: JSON.stringify({ imagePrompt, keyword, imageModel }) },
     );
   },
-  poll(projectId: string, jobId: string, kind: 'text' | 'image', keyword = '') {
+  poll(projectId: string, jobId: string, kind: 'text' | 'image' | 'expand', keyword = '') {
     const qs = new URLSearchParams({ kind, keyword }).toString();
     return request<{
       ok: true;
@@ -633,10 +675,11 @@ export const autopilotApi = {
       stage: string;
       error?: string | null;
       imageProxyUrl?: string;
+      sectionMarkdown?: string;
       article?: AutopilotArticle;
     }>(`/api/v1/projects/${encodeURIComponent(projectId)}/autopilot/poll/${encodeURIComponent(jobId)}?${qs}`);
   },
-  autoFix(projectId: string, draft: { keyword: string; title: string; metaDescription: string; slug: string; content: string; coverAlt?: string }) {
+  autoFix(projectId: string, draft: { keyword: string; title: string; metaDescription: string; slug: string; content: string; coverAlt?: string; excludeDraftId?: string | null }) {
     return request<{
       ok: true;
       beforeScore: number;

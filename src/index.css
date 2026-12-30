@@ -1287,6 +1287,9 @@ img, svg { max-width: 100%; }
 }
 .meditor-canvas a { color: var(--accent-bright); text-decoration: underline; }
 .meditor-canvas hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+.meditor-canvas table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.86rem; }
+.meditor-canvas th, .meditor-canvas td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
+.meditor-canvas th { background: rgba(15, 23, 42, 0.9); color: var(--white); font-weight: 700; }
 .meditor-source {
   width: 100%;
   min-height: 290px;

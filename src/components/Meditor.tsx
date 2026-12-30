@@ -11,6 +11,7 @@ interface MeditorProps {
 const ALLOWED_TAGS = new Set([
   'P', 'BR', 'H1', 'H2', 'H3', 'H4', 'STRONG', 'B', 'EM', 'I', 'U',
   'UL', 'OL', 'LI', 'BLOCKQUOTE', 'A', 'CODE', 'PRE', 'HR', 'DIV', 'SPAN',
+  'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD',
 ]);
 
 function escapeHtml(raw: string): string {
@@ -92,11 +93,32 @@ export function markdownToMeditorHtml(md: string): string {
     if (inOl) { out.push('</ol>'); inOl = false; }
   };
 
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line === '.') {
       closeLists();
       continue;
+    }
+    // Markdown table support (| Col 1 | Col 2 |)
+    if (line.startsWith('|') && line.includes('|', 1)) {
+      const tableLines: string[] = [];
+      let j = i;
+      while (j < lines.length && lines[j].trim().startsWith('|')) {
+        tableLines.push(lines[j].trim());
+        j++;
+      }
+      if (tableLines.length >= 2 && /^\|[\s:|-]+\|/.test(tableLines[1])) {
+        closeLists();
+        const parseRow = (r: string) => r.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        const headers = parseRow(tableLines[0]);
+        const bodyRows = tableLines.slice(2).map(parseRow);
+        out.push(
+          `<table><thead><tr>${headers.map((h) => `<th>${inlineMdToHtml(h)}</th>`).join('')}</tr></thead>` +
+            `<tbody>${bodyRows.map((r) => `<tr>${r.map((c) => `<td>${inlineMdToHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`,
+        );
+        i = j - 1;
+        continue;
+      }
     }
     if (/^---+$/.test(line)) {
       closeLists();
@@ -195,6 +217,18 @@ export function meditorHtmlToMarkdown(rawHtml: string): string {
         .map((li, i) => `${i + 1}. ${inlineHtmlToMd(li).trim()}`)
         .filter((s) => s.length > 3);
       if (items.length) blocks.push(items.join('\n'));
+    } else if (tag === 'TABLE') {
+      const ths = Array.from(el.querySelectorAll('thead th')).map((th) => inlineHtmlToMd(th).trim());
+      const trs = Array.from(el.querySelectorAll('tbody tr')).map((tr) =>
+        Array.from(tr.querySelectorAll('td')).map((td) => inlineHtmlToMd(td).trim()),
+      );
+      if (ths.length) {
+        blocks.push([
+          `| ${ths.join(' | ')} |`,
+          `| ${ths.map(() => '---').join(' | ')} |`,
+          ...trs.map((r) => `| ${r.join(' | ')} |`),
+        ].join('\n'));
+      }
     } else {
       const txt = inlineHtmlToMd(el).trim();
       if (txt) blocks.push(txt);
